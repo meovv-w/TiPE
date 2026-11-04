@@ -42,6 +42,21 @@ pkg-config 提供。脚本不会修改系统库、登录环境或当前应用进
 应用仍使用它原来加载的模块。验收时应由显式设置模块搜索路径的新应用加载，
 并检查 `/proc/<pid>/maps` 确认使用了该 prefix 的模块。
 
+GTK3 使用 `immodules.cache` 中的绝对路径，单独设置 `GTK_PATH` 不足以替换系统
+模块。日常安装请使用 `scripts/install-client-ui.sh --gtk-build 构建目录`，它会
+生成保留其他输入模块的缓存，并在 `tipe-run` 和用户环境配置中设置
+`GTK_IM_MODULE_FILE`。Zen / Firefox 使用此 GTK3 路径，需完全退出后重新启动。
+
+Zen 的隔离桌面回归入口：
+
+```sh
+python3 scripts/check-niri-isolated.py --frontends zen --zen-binary /实际路径/zen --matrix arrows --scales 1
+python3 scripts/check-niri-isolated.py --frontends zen --zen-binary /实际路径/zen --scales 1 2
+```
+
+使用临时浏览器 profile 和独立 niri 会话；通过本地夹具页面记录输入事件、通过
+实际模块映射确认 GTK3 加载路径，再截图检查候选窗。不会操作已打开的浏览器。
+
 构建脚本同时应用独立的 `fcitx5-gtk4-popup.patch`。GTK4 的 `GtkText` 默认
 把整个控件高度作为输入法光标矩形；当单行输入框被拉伸到接近屏幕高度时，
 候选窗会被锚定到控件底部。GTK 4.22 的 popover 随后可能收到小于其最小尺寸的

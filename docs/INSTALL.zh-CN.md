@@ -53,6 +53,19 @@ TIPE_CLASSICUI_SO="${XDG_CACHE_HOME:-$HOME/.cache}/tipe/fcitx5-classicui/build/b
 ~/.local/bin/tipe-run 你的应用命令
 ```
 
+Zen / Firefox 使用 GTK3。构建前安装 `gtk3-devel`（Fedora），并确认构建输出
+包含 `GTK3=ON`；只有 GTK4 模块时，浏览器仍能输入中文，但候选窗是系统样式。
+GTK3 还需要安装器生成的 `GTK_IM_MODULE_FILE` 缓存，`GTK_PATH` 本身不能替换
+系统缓存中的绝对路径。安装器保留其他系统输入模块，并让 `tipe-run` 自动选择
+此缓存；下次登录时用户环境配置生效。当前会话可在完全退出浏览器后运行：
+
+```bash
+~/.local/bin/tipe-run zen
+# 或 ~/.local/bin/tipe-run firefox
+```
+
+仅关闭一个窗口或新开标签页仍可能复用原进程，不会加载新模块。
+
 安装器保存现有 `fcitx5.service` 的专用 drop-in，让服务下次登录继续加载 TiPE。无此用户服务的桌面应使用 `scripts/run-user-fcitx.sh` 启动，并在自己的启动管理方式中引用它；安装器不会猜测或修改 niri 启动配置。
 
 确认是否选中：`fcitx5-remote -n` 应返回 `tipe`。打开控制中心：`~/.local/bin/tipe-control`。

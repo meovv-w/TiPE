@@ -1,0 +1,323 @@
+[
+  {
+    "frontend": "zen",
+    "name": "Compact Right selects second candidate",
+    "expected": "上",
+    "actual": "上",
+    "passed": true
+  },
+  {
+    "frontend": "zen",
+    "name": "Left returns to first candidate",
+    "expected": "是",
+    "actual": "是",
+    "passed": true
+  },
+  {
+    "frontend": "zen",
+    "name": "Collapsed selection survives Space",
+    "expected": "上",
+    "actual": "上",
+    "passed": true
+  },
+  {
+    "frontend": "zen",
+    "name": "Compact Left edits spelling before Right returns to candidates",
+    "expected": "上",
+    "actual": "上",
+    "passed": true
+  },
+  {
+    "frontend": "zen",
+    "name": "Arrow navigation preserves literal Enter",
+    "expected": "s",
+    "actual": "s",
+    "passed": true
+  },
+  {
+    "frontend": "zen",
+    "name": "Spelling cursor still inserts in the middle",
+    "expected": "nxihao",
+    "actual": "nxihao",
+    "passed": true
+  },
+  {
+    "frontend": "zen",
+    "name": "Collapsed selection allows Home and spelling edit",
+    "expected": "nxihao",
+    "actual": "nxihao",
+    "passed": true
+  },
+  {
+    "frontend": "zen",
+    "name": "Collapsed Left navigates candidates before spelling",
+    "expected": "是",
+    "actual": "是",
+    "passed": true
+  },
+  {
+    "frontend": "zen",
+    "name": "Compact Right crosses a numbered page",
+    "expected": "事",
+    "actual": "事",
+    "passed": true
+  },
+  {
+    "frontend": "zen",
+    "name": "Compact Left returns to the previous numbered page",
+    "expected": "书",
+    "actual": "书",
+    "passed": true
+  },
+  {
+    "frontend": "zen",
+    "name": "Compact numeric label matches the current page",
+    "expected": "事",
+    "actual": "事",
+    "passed": true
+  },
+  {
+    "frontend": "zen",
+    "name": "Horizontal navigation stays compact; Down expands",
+    "compact": {
+      "bounds": [
+        166,
+        191,
+        606,
+        233
+      ],
+      "selection": [
+        185,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 440.0,
+      "height": 42.0
+    },
+    "right": {
+      "bounds": [
+        166,
+        191,
+        606,
+        233
+      ],
+      "selection": [
+        228,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 440.0,
+      "height": 42.0
+    },
+    "left": {
+      "bounds": [
+        166,
+        191,
+        606,
+        233
+      ],
+      "selection": [
+        185,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 440.0,
+      "height": 42.0
+    },
+    "next_page": {
+      "bounds": [
+        166,
+        191,
+        606,
+        233
+      ],
+      "selection": [
+        185,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 440.0,
+      "height": 42.0
+    },
+    "previous_page": {
+      "bounds": [
+        166,
+        191,
+        606,
+        233
+      ],
+      "selection": [
+        546,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 440.0,
+      "height": 42.0
+    },
+    "expanded": {
+      "bounds": [
+        166,
+        191,
+        606,
+        323
+      ],
+      "selection": [
+        546,
+        242
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 440.0,
+      "height": 132.0
+    },
+    "passed": true
+  },
+  {
+    "frontend": "zen",
+    "name": "Long candidates scroll within one row and return",
+    "initial": {
+      "bounds": [
+        166,
+        191,
+        886,
+        233
+      ],
+      "selection": [
+        185,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 720.0,
+      "height": 42.0
+    },
+    "scrolled": {
+      "bounds": [
+        166,
+        191,
+        886,
+        233
+      ],
+      "selection": [
+        731,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 720.0,
+      "height": 42.0
+    },
+    "returned": {
+      "bounds": [
+        166,
+        191,
+        886,
+        233
+      ],
+      "selection": [
+        185,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 720.0,
+      "height": 42.0
+    },
+    "passed": true
+  }
+]

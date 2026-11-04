@@ -1,0 +1,12 @@
+zen Compact Right selects second candidate PASS
+zen Left returns to first candidate PASS
+zen Collapsed selection survives Space PASS
+zen Compact Left edits spelling before Right returns to candidates PASS
+zen Arrow navigation preserves literal Enter PASS
+zen Spelling cursor still inserts in the middle PASS
+zen Collapsed selection allows Home and spelling edit PASS
+zen Collapsed Left navigates candidates before spelling PASS
+zen Compact Right crosses a numbered page PASS
+zen Compact Left returns to the previous numbered page PASS
+zen Compact numeric label matches the current page PASS
+PASS isolated niri cases: 13

@@ -1,0 +1,9 @@
+zen-1.0-5-keyboard PASS
+zen-1.0-5-mouse PASS
+zen-1.0-23-keyboard PASS
+zen-1.0-23-mouse PASS
+zen-2.0-5-keyboard PASS
+zen-2.0-5-mouse PASS
+zen-2.0-23-keyboard PASS
+zen-2.0-23-mouse PASS
+PASS isolated niri cases: 8

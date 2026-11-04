@@ -9,11 +9,13 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import owned_files
 import user_installation
+import client_ui_installation as client_ui
 from owned_files import OwnedFiles, digest
 
 
@@ -195,6 +197,42 @@ with owned_files.OwnedFiles(directory, [a]) as files:
         (directory / "manifest.tsv").write_text(f"{wrapper}\t\t{digest(wrapper.read_bytes())}\n")
         subprocess.run(command + ["--uninstall"], env=env, check=True)
         self.assertFalse(wrapper.exists())
+
+    def test_gtk3_registry_replaces_fcitx_and_retains_other_modules(self):
+        module = self.base / 'gtk3/im-fcitx5.so'
+        generated = f'"{module}" \n"fcitx" "Fcitx" "" "" "*" \n\n'.encode()
+        system = (b'# system registry\n\n"/system/fcitx.so" \n"fcitx" "old" \n\n'
+                  b'"/system/ibus.so" \n"ibus" "IBus" \n\n')
+        with patch.object(client_ui.subprocess, 'check_output', side_effect=[generated, system]) as query:
+            cache = client_ui.gtk3_cache('query', module)
+        self.assertIn(str(client_ui.GTK3).encode(), cache)
+        self.assertNotIn(b'/system/fcitx.so', cache)
+        self.assertIn(b'/system/ibus.so', cache)
+        self.assertNotIn('GTK_PATH', query.call_args.kwargs['env'])
+        with patch.object(client_ui.subprocess, 'check_output', return_value=b'# failed module query\n'):
+            with self.assertRaises(RuntimeError):
+                client_ui.gtk3_cache('query', module)
+
+    def test_gtk3_wrapper_selects_registry_and_keeps_it_on_qt_only_update(self):
+        gtk3 = self.base / 'gtk prefix/lib/gtk-3.0/3.0.0/immodules/im-fcitx5.so'
+        cache = gtk3.parent.parent / 'immodules.cache'
+        gtk3.parent.mkdir(parents=True)
+        gtk3.write_bytes(b'module')
+        cache.write_text('# registry')
+        qt = self.base / 'qt.so'
+        qt.write_bytes(b'qt')
+        args = SimpleNamespace(gtk_build=None, qt_module=str(qt), qt_prefix=None)
+        with patch.object(client_ui, 'GTK3', gtk3), patch.object(client_ui, 'CACHE', cache):
+            entries = {p: data for p, data, _ in client_ui.plan_client(args)}
+            wrapper = self.base / 'wrapper'
+            wrapper.write_bytes(entries[client_ui.WRAPPER])
+            actual = subprocess.check_output(['bash', str(wrapper), sys.executable, '-c',
+                'import os;print(os.environ["GTK_IM_MODULE_FILE"])'], text=True).strip()
+            self.assertEqual(actual, str(cache))
+            self.assertIn(b'GTK_IM_MODULE_FILE=', entries[client_ui.ENV_FILE])
+            cache.unlink()
+            entries = {p: data for p, data, _ in client_ui.plan_client(args)}
+            self.assertNotIn(b'GTK_IM_MODULE_FILE=', entries[client_ui.ENV_FILE])
 
     def test_core_scripts_install_dry_run_uninstall_in_isolated_home(self):
         commands = self.base / "commands"

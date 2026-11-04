@@ -82,7 +82,7 @@ Fedora 的核心依赖示例：
 sudo dnf install gcc-c++ cmake ninja-build pkgconf-pkg-config \
   fcitx5 fcitx5-devel libime-devel libime-data \
   openssl-devel pango-devel cairo-devel \
-  qt6-qtbase-devel gtk4-devel
+  qt6-qtbase-devel gtk3-devel gtk4-devel
 
 git clone https://github.com/meovv-w/TiPE.git
 cd TiPE

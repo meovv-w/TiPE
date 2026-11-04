@@ -1,0 +1,690 @@
+[
+  {
+    "frontend": "zen",
+    "scale": 1.0,
+    "spelling": "nihao",
+    "method": "keyboard",
+    "initial": {
+      "bounds": [
+        166,
+        191,
+        766,
+        233
+      ],
+      "selection": [
+        185,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 600.0,
+      "height": 42.0
+    },
+    "compact": {
+      "bounds": [
+        166,
+        191,
+        766,
+        233
+      ],
+      "selection": [
+        185,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 600.0,
+      "height": 42.0
+    },
+    "expanded": {
+      "bounds": [
+        166,
+        191,
+        766,
+        323
+      ],
+      "selection": [
+        185,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 600.0,
+      "height": 132.0
+    },
+    "actual": "你好",
+    "passed": true
+  },
+  {
+    "frontend": "zen",
+    "scale": 1.0,
+    "spelling": "nihao",
+    "method": "mouse",
+    "initial": {
+      "bounds": [
+        166,
+        191,
+        766,
+        233
+      ],
+      "selection": [
+        185,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 600.0,
+      "height": 42.0
+    },
+    "compact": {
+      "bounds": [
+        166,
+        191,
+        766,
+        233
+      ],
+      "selection": [
+        185,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 600.0,
+      "height": 42.0
+    },
+    "expanded": {
+      "bounds": [
+        166,
+        191,
+        766,
+        323
+      ],
+      "selection": [
+        185,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 600.0,
+      "height": 132.0
+    },
+    "actual": "你好",
+    "passed": true
+  },
+  {
+    "frontend": "zen",
+    "scale": 1.0,
+    "spelling": "zhonghuarenmingongheguo",
+    "method": "keyboard",
+    "initial": {
+      "bounds": [
+        166,
+        191,
+        886,
+        233
+      ],
+      "selection": [
+        185,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 720.0,
+      "height": 42.0
+    },
+    "compact": {
+      "bounds": [
+        166,
+        191,
+        886,
+        233
+      ],
+      "selection": [
+        185,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 720.0,
+      "height": 42.0
+    },
+    "expanded": {
+      "bounds": [
+        166,
+        191,
+        886,
+        443
+      ],
+      "selection": [
+        185,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 720.0,
+      "height": 252.0
+    },
+    "actual": "中华人民共和国",
+    "passed": true
+  },
+  {
+    "frontend": "zen",
+    "scale": 1.0,
+    "spelling": "zhonghuarenmingongheguo",
+    "method": "mouse",
+    "initial": {
+      "bounds": [
+        166,
+        191,
+        886,
+        233
+      ],
+      "selection": [
+        185,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 720.0,
+      "height": 42.0
+    },
+    "compact": {
+      "bounds": [
+        166,
+        191,
+        886,
+        233
+      ],
+      "selection": [
+        185,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 720.0,
+      "height": 42.0
+    },
+    "expanded": {
+      "bounds": [
+        166,
+        191,
+        886,
+        443
+      ],
+      "selection": [
+        185,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 720.0,
+      "height": 252.0
+    },
+    "actual": "中华人民共和国",
+    "passed": true
+  },
+  {
+    "frontend": "zen",
+    "scale": 2.0,
+    "spelling": "nihao",
+    "method": "keyboard",
+    "initial": {
+      "bounds": [
+        166,
+        191,
+        766,
+        233
+      ],
+      "selection": [
+        185,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 600.0,
+      "height": 42.0
+    },
+    "compact": {
+      "bounds": [
+        254,
+        314,
+        1450,
+        394
+      ],
+      "selection": [
+        290,
+        354
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        127.0,
+        124.0,
+        128.0,
+        157.0
+      ],
+      "width": 598.0,
+      "height": 40.0
+    },
+    "expanded": {
+      "bounds": [
+        254,
+        314,
+        1450,
+        574
+      ],
+      "selection": [
+        290,
+        354
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        127.0,
+        124.0,
+        128.0,
+        157.0
+      ],
+      "width": 598.0,
+      "height": 130.0
+    },
+    "actual": "你好",
+    "passed": true
+  },
+  {
+    "frontend": "zen",
+    "scale": 2.0,
+    "spelling": "nihao",
+    "method": "mouse",
+    "initial": {
+      "bounds": [
+        166,
+        191,
+        766,
+        233
+      ],
+      "selection": [
+        185,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 600.0,
+      "height": 42.0
+    },
+    "compact": {
+      "bounds": [
+        254,
+        314,
+        1450,
+        394
+      ],
+      "selection": [
+        290,
+        354
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        127.0,
+        124.0,
+        128.0,
+        157.0
+      ],
+      "width": 598.0,
+      "height": 40.0
+    },
+    "expanded": {
+      "bounds": [
+        254,
+        314,
+        1450,
+        574
+      ],
+      "selection": [
+        290,
+        354
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        127.0,
+        124.0,
+        128.0,
+        157.0
+      ],
+      "width": 598.0,
+      "height": 130.0
+    },
+    "actual": "你好",
+    "passed": true
+  },
+  {
+    "frontend": "zen",
+    "scale": 2.0,
+    "spelling": "zhonghuarenmingongheguo",
+    "method": "keyboard",
+    "initial": {
+      "bounds": [
+        166,
+        191,
+        886,
+        233
+      ],
+      "selection": [
+        185,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 720.0,
+      "height": 42.0
+    },
+    "compact": {
+      "bounds": [
+        254,
+        314,
+        1690,
+        394
+      ],
+      "selection": [
+        291,
+        354
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        127.0,
+        124.0,
+        128.0,
+        157.0
+      ],
+      "width": 718.0,
+      "height": 40.0
+    },
+    "expanded": {
+      "bounds": [
+        254,
+        314,
+        1690,
+        814
+      ],
+      "selection": [
+        291,
+        354
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        127.0,
+        124.0,
+        128.0,
+        157.0
+      ],
+      "width": 718.0,
+      "height": 250.0
+    },
+    "actual": "中华人民共和国",
+    "passed": true
+  },
+  {
+    "frontend": "zen",
+    "scale": 2.0,
+    "spelling": "zhonghuarenmingongheguo",
+    "method": "mouse",
+    "initial": {
+      "bounds": [
+        166,
+        191,
+        886,
+        233
+      ],
+      "selection": [
+        185,
+        212
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        167.0,
+        159.0,
+        168.0,
+        192.0
+      ],
+      "width": 720.0,
+      "height": 42.0
+    },
+    "compact": {
+      "bounds": [
+        254,
+        314,
+        1690,
+        394
+      ],
+      "selection": [
+        291,
+        354
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        127.0,
+        124.0,
+        128.0,
+        157.0
+      ],
+      "width": 718.0,
+      "height": 40.0
+    },
+    "expanded": {
+      "bounds": [
+        254,
+        314,
+        1690,
+        814
+      ],
+      "selection": [
+        291,
+        354
+      ],
+      "protocol_rectangle": [
+        87,
+        89,
+        1,
+        33
+      ],
+      "caret": [
+        127.0,
+        124.0,
+        128.0,
+        157.0
+      ],
+      "width": 718.0,
+      "height": 250.0
+    },
+    "actual": "中华人民共和国",
+    "passed": true
+  }
+]

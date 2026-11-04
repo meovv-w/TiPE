@@ -29,6 +29,9 @@ if [[ "$gtk3" == OFF && "$gtk4" == OFF ]]; then
     echo 'GTK3/GTK4 development packages are missing; install at least one first.' >&2
     exit 1
 fi
+if [[ "$gtk3" == OFF ]]; then
+    echo 'GTK3 is disabled: Zen/Firefox will retain the system candidate UI. Install GTK3 development files to build it.' >&2
+fi
 
 if [[ ! -d "$src_dir/.git" ]]; then
     if [[ -e "$src_dir" ]]; then

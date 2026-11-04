@@ -47,8 +47,10 @@ def prepare_keyboard():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--frontends', nargs='+', choices=['gtk', 'qt', 'foot', 'browser'],
+    parser.add_argument('--frontends', nargs='+', choices=['gtk', 'qt', 'foot', 'browser', 'zen'],
                         default=['gtk', 'qt', 'foot', 'browser'])
+    parser.add_argument('--zen-binary', default=shutil.which('zen'), help='Zen executable (private profile only)')
+    parser.add_argument('--gtk3-cache', help='Override GTK3 registry for a staged or baseline test')
     parser.add_argument('--scales', nargs='+', type=float, default=[1, 2, 1.25, 1.5])
     parser.add_argument('--matrix', choices=['candidates', 'arrows'], default='candidates')
     parser.add_argument('--probe-discord', action='store_true',
@@ -56,6 +58,8 @@ def main():
     parser.add_argument('--discord-probe-samples', type=int, default=18,
                         help='Number of five-second Discord UI observations (1 to 36)')
     args = parser.parse_args()
+    if 'zen' in args.frontends and not args.zen_binary:
+        parser.error('--frontends zen requires --zen-binary or zen on PATH')
     if not 1 <= args.discord_probe_samples <= 36:
         parser.error('--discord-probe-samples must be between 1 and 36')
     if os.environ.get('TIPE_PRIVATE_NIRI_SESSION') != '1':
@@ -99,7 +103,8 @@ def main():
             target.mkdir(mode=0o700)
             env[name] = str(target)
         for name in ['DISPLAY', 'WAYLAND_DISPLAY', 'WAYLAND_SOCKET', 'NIRI_SOCKET', 'SWAYSOCK',
-                     'NOTIFY_SOCKET', 'NOTIFY_FD', 'GTK_IM_MODULE', 'QT_IM_MODULE', 'NIRI_CONFIG']:
+                     'NOTIFY_SOCKET', 'NOTIFY_FD', 'GTK_IM_MODULE', 'GTK_IM_MODULE_FILE',
+                     'QT_IM_MODULE', 'NIRI_CONFIG']:
             env.pop(name, None)
         env.update(LD_LIBRARY_PATH=f'{installed}:{sway_root}/usr/lib64',
                    WLR_BACKENDS='headless', WLR_HEADLESS_OUTPUTS='1', WLR_RENDERER='pixman',
@@ -228,6 +233,7 @@ def main():
             for frontend in args.frontends:
                 client_env = dict(env, WAYLAND_DEBUG='client')
                 control = None
+                browser_page = None
                 client_out = out/(frontend+'.jsonl')
                 if frontend in ['gtk', 'qt']:
                     client_env.update(GTK_IM_MODULE='fcitx', QT_IM_MODULE='fcitx')
@@ -243,6 +249,25 @@ def main():
                     control.settimeout(5)
                     fixture = launch(['foot', '--app-id=tipe-owned-niri', 'python3', '-u', str(reader),
                                       str(out/'foot-text.json'), server], frontend+'.log', client_env)
+                elif frontend == 'zen':
+                    from browser_input_fixture import BrowserInputFixture
+                    browser_page = BrowserInputFixture()
+                    profile = private/'zen-profile'
+                    profile.mkdir()
+                    prefs = {'browser.shell.checkDefaultBrowser': False,
+                             'browser.aboutwelcome.enabled': False,
+                             'browser.startup.homepage_override.mstone': 'ignore',
+                             'browser.startup.page': 0, 'zen.welcome-screen.seen': True,
+                             'zen.view.sidebar-expanded': False,
+                             'datareporting.policy.dataSubmissionEnabled': False,
+                             'toolkit.telemetry.enabled': False}
+                    (profile/'user.js').write_text('\n'.join(
+                        f'user_pref({json.dumps(k)}, {json.dumps(v)});' for k, v in prefs.items()))
+                    client_env.update(GTK_IM_MODULE='fcitx', MOZ_ENABLE_WAYLAND='1',
+                        GTK_IM_MODULE_FILE=args.gtk3_cache or
+                            str(real_home/'.local/share/tipe/gtk/lib/gtk-3.0/3.0.0/immodules.cache'))
+                    fixture = launch([args.zen_binary, '--no-remote', '--profile', str(profile),
+                                      browser_page.url], frontend+'.log', client_env)
                 else:
                     profile = private/'browser-profile'
                     page = out/'input.html'
@@ -264,7 +289,7 @@ def main():
                     action('focus-window', '--id', str(wid))
                     action('move-window-to-floating', '--id', str(wid))
                     action('set-window-width', '--id', str(wid), '640')
-                    action('set-window-height', '--id', str(wid), '300')
+                    action('set-window-height', '--id', str(wid), '500' if frontend == 'zen' else '300')
                     action('move-floating-window', '--id', str(wid), '-x', '80', '-y', '70')
                     subprocess.run(['fcitx5-remote', '-s', 'tipe'], env=env, check=True)
                     subprocess.run(['fcitx5-remote', '-o'], env=env, check=True)
@@ -272,6 +297,18 @@ def main():
                         wait_for(lambda: Path(server).exists(), fixture, 'foot reader')
                     elif frontend == 'browser':
                         wait_for(lambda: (profile/'DevToolsActivePort').exists(), fixture, 'browser CDP')
+                    elif frontend == 'zen':
+                        wait_for(lambda: browser_page.state and browser_page.state['focused'], fixture, 'Zen input page')
+                        maps = Path(f'/proc/{fixture.pid}/maps').read_text()
+                        paths = sorted({row.split(maxsplit=5)[5] for row in maps.splitlines()
+                                        if 'im-fcitx5.so' in row and len(row.split(maxsplit=5)) == 6})
+                        assert len(paths) == 1, ('GTK3 Fcitx module', paths)
+                        module = Path(paths[0])
+                        runtime['modules']['zen'] = dict(path=str(module),
+                            sha256=hashlib.sha256(module.read_bytes()).hexdigest())
+                        (out/'runtime.json').write_text(json.dumps(runtime, indent=2)+'\n')
+                        if not args.gtk3_cache:
+                            assert module == real_home/'.local/share/tipe/gtk/lib/gtk-3.0/3.0.0/immodules/im-fcitx5.so'
                     else:
                         module = ((Path(env['GTK_PATH'])/'4.0.0/immodules/libim-fcitx5.so') if frontend == 'gtk' else
                                   Path(env['QT_PLUGIN_PATH'])/'platforminputcontexts/libfcitx5platforminputcontextplugin.so')
@@ -320,6 +357,8 @@ def main():
                                            str(profile), expression], env=env, text=True))
 
                     def value():
+                        if frontend == 'zen':
+                            return browser_page.state['value']
                         if frontend == 'browser':
                             return cdp('document.querySelector("input").value')
                         if frontend == 'foot':
@@ -445,6 +484,9 @@ def main():
                                 (out/'results.json').write_text(json.dumps(results, ensure_ascii=False, indent=2)+'\n')
                                 print(tag, 'PASS', flush=True)
                 finally:
+                    if browser_page is not None:
+                        (out/'zen-events.json').write_text(json.dumps(browser_page.state, ensure_ascii=False, indent=2)+'\n')
+                        browser_page.close()
                     if control is not None:
                         control.close()
                     if fixture.poll() is None:

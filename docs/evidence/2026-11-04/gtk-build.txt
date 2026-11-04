@@ -1,0 +1,132 @@
+CMake Deprecation Warning at CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+CMake Warning (dev) at /usr/share/ECM/modules/ECMFindModuleHelpers.cmake:113 (message):
+  Your project should require at least CMake 3.16.0 to use
+  FindXKBCommon.cmake
+Call Stack (most recent call first):
+  cmake/FindXKBCommon.cmake:4 (ecm_find_package_version_check)
+  CMakeLists.txt:29 (find_package)
+This warning is for project developers.  Use -Wno-dev to suppress it.
+
+-- Checking for module 'gtk+-3.0'
+--   Found gtk+-3.0, version 3.24.52
+-- Checking for module 'gdk-3.0'
+--   Found gdk-3.0, version 3.24.52
+-- Checking for module 'gdk-x11-3.0'
+--   Found gdk-x11-3.0, version 3.24.52
+-- The following OPTIONAL packages have been found:
+
+ * XKBCommon, Keyboard handling library using XKB data, <http://xkbcommon.org>
+
+-- The following REQUIRED packages have been found:
+
+ * ECM
+ * X11
+
+-- Configuring done (1.1s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/lin/.cache/tipe/fcitx5-gtk/build
+[  6%] Building CXX object CMakeFiles/TipeClientSidePainter.dir/home/lin/Documents/ChatGPT/tipe/src/candidate_grid.cpp.o
+[ 16%] Building CXX object CMakeFiles/TipeClientSidePainter.dir/home/lin/Documents/ChatGPT/tipe/src/client_side_candidate_adapter.cpp.o
+[ 26%] Built target Fcitx5GClient
+[ 30%] Building CXX object CMakeFiles/TipeClientSidePainter.dir/home/lin/Documents/ChatGPT/tipe/src/candidate_painter.cpp.o
+[ 33%] Linking CXX static library libTipeClientSidePainter.a
+[ 33%] Built target TipeClientSidePainter
+[ 36%] Building C object gtk3/CMakeFiles/im-fcitx5-gtk3.dir/fcitxim.c.o
+[ 40%] Building CXX object gtk3/CMakeFiles/im-fcitx5-gtk3.dir/fcitximcontext.cpp.o
+[ 43%] Building CXX object CMakeFiles/tipe-gtk-candidate-smoke.dir/gtk4/inputwindow.cpp.o
+[ 46%] Building CXX object gtk4/CMakeFiles/im-fcitx5-gtk4.dir/fcitximcontext.cpp.o
+[ 50%] Building CXX object gtk4/CMakeFiles/im-fcitx5-gtk4.dir/fcitximcontext5.cpp.o
+/home/lin/.cache/tipe/fcitx5-gtk/source/gtk4/fcitximcontext.cpp: In function ‘void _fcitx_im_context_process_key_cb(GObject*, GAsyncResult*, gpointer)’:
+/home/lin/.cache/tipe/fcitx5-gtk/source/gtk4/fcitximcontext.cpp:535:30: warning: ‘void gdk_display_put_event(GdkDisplay*, GdkEvent*)’ is deprecated [-Wdeprecated-declarations]
+  535 |         gdk_display_put_event(gdk_event_get_display(data->event_),
+      |         ~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  536 |                               data->event_);
+      |                               ~~~~~~~~~~~~~
+In file included from /usr/include/gtk-4.0/gdk/gdk.h:45,
+                 from /usr/include/gtk-4.0/gtk/gtk.h:30,
+                 from /home/lin/.cache/tipe/fcitx5-gtk/source/gtk4/fcitximcontext.h:10,
+                 from /home/lin/.cache/tipe/fcitx5-gtk/source/gtk4/fcitximcontextprivate.h:10,
+                 from /home/lin/.cache/tipe/fcitx5-gtk/source/gtk4/fcitximcontext.cpp:18:
+/usr/include/gtk-4.0/gdk/gdkdisplay.h:108:11: note: declared here
+  108 | void      gdk_display_put_event  (GdkDisplay     *display,
+      |           ^~~~~~~~~~~~~~~~~~~~~
+/home/lin/.cache/tipe/fcitx5-gtk/source/gtk4/fcitximcontext.cpp: In function ‘void _fcitx_im_context_update_preedit(FcitxIMContext*, GPtrArray*, int)’:
+/home/lin/.cache/tipe/fcitx5-gtk/source/gtk4/fcitximcontext.cpp:592:53: warning: ‘GtkStyleContext* gtk_widget_get_style_context(GtkWidget*)’ is deprecated [-Wdeprecated-declarations]
+  592 |                         gtk_widget_get_style_context(context->client_widget);
+      |                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~
+In file included from /usr/include/gtk-4.0/gtk/gtkapplication.h:26,
+                 from /usr/include/gtk-4.0/gtk/gtkwindow.h:32,
+                 from /usr/include/gtk-4.0/gtk/gtkaboutdialog.h:29,
+                 from /usr/include/gtk-4.0/gtk/gtk.h:33:
+/usr/include/gtk-4.0/gtk/gtkwidget.h:713:19: note: declared here
+  713 | GtkStyleContext * gtk_widget_get_style_context (GtkWidget *widget);
+      |                   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/lin/.cache/tipe/fcitx5-gtk/source/gtk4/fcitximcontext.cpp:595:55: warning: ‘gboolean gtk_style_context_lookup_color(GtkStyleContext*, const char*, GdkRGBA*)’ is deprecated [-Wdeprecated-declarations]
+  595 |                         gtk_style_context_lookup_color(
+      |                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+  596 |                             styleContext, "theme_selected_bg_color",
+      |                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  597 |                             &bg_rgba) &&
+      |                             ~~~~~~~~~                  
+In file included from /usr/include/gtk-4.0/gtk/gtk.h:270:
+/usr/include/gtk-4.0/gtk/deprecated/gtkstylecontext.h:106:10: note: declared here
+  106 | gboolean gtk_style_context_lookup_color (GtkStyleContext *context,
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/lin/.cache/tipe/fcitx5-gtk/source/gtk4/fcitximcontext.cpp:598:55: warning: ‘gboolean gtk_style_context_lookup_color(GtkStyleContext*, const char*, GdkRGBA*)’ is deprecated [-Wdeprecated-declarations]
+  598 |                         gtk_style_context_lookup_color(
+      |                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+  599 |                             styleContext, "theme_selected_fg_color", &fg_rgba);
+      |                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/usr/include/gtk-4.0/gtk/deprecated/gtkstylecontext.h:106:10: note: declared here
+  106 | gboolean gtk_style_context_lookup_color (GtkStyleContext *context,
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/lin/.cache/tipe/fcitx5-gtk/source/gtk4/fcitximcontext.cpp: In function ‘gboolean _set_cursor_location_internal(FcitxIMContext*)’:
+/home/lin/.cache/tipe/fcitx5-gtk/source/gtk4/fcitximcontext.cpp:869:37: warning: ‘gboolean gtk_widget_translate_coordinates(GtkWidget*, GtkWidget*, double, double, double*, double*)’ is deprecated: Use 'gtk_widget_compute_point' instead [-Wdeprecated-declarations]
+  869 |     gtk_widget_translate_coordinates(fcitxcontext->client_widget,
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  870 |                                      GTK_WIDGET(native), area.x, area.y, &px,
+      |                                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  871 |                                      &py);
+      |                                      ~~~~
+/usr/include/gtk-4.0/gtk/gtkwidget.h:614:14: note: declared here
+  614 | gboolean     gtk_widget_translate_coordinates (GtkWidget  *src_widget,
+      |              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/lin/.cache/tipe/fcitx5-gtk/source/gtk4/fcitximcontext.cpp:902:52: warning: ‘Window gdk_x11_display_get_xrootwindow(GdkDisplay*)’ is deprecated [-Wdeprecated-declarations]
+  902 |                     gdk_x11_display_get_xrootwindow(display), area.x * scale,
+      |                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~
+In file included from /usr/include/gtk-4.0/gdk/x11/gdkx.h:39,
+                 from /home/lin/.cache/tipe/fcitx5-gtk/source/gtk4/fcitximcontext.cpp:34:
+/usr/include/gtk-4.0/gdk/x11/gdkx11display.h:64:15: note: declared here
+   64 | Window        gdk_x11_display_get_xrootwindow  (GdkDisplay  *display);
+      |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[ 53%] Building CXX object gtk4/CMakeFiles/im-fcitx5-gtk4.dir/gtk4inputwindow.cpp.o
+[ 56%] Building CXX object gtk3/CMakeFiles/im-fcitx5-gtk3.dir/fcitxtheme.cpp.o
+[ 60%] Building CXX object gtk4/CMakeFiles/im-fcitx5-gtk4.dir/inputwindow.cpp.o
+[ 63%] Building CXX object CMakeFiles/tipe-gtk-candidate-smoke.dir/home/lin/Documents/ChatGPT/tipe/integration/gtk-candidate-smoke.cpp.o
+[ 66%] Building CXX object gtk3/CMakeFiles/im-fcitx5-gtk3.dir/utils.cpp.o
+[ 70%] Linking CXX executable tipe-gtk-candidate-smoke
+[ 73%] Building CXX object gtk3/CMakeFiles/im-fcitx5-gtk3.dir/inputwindow.cpp.o
+[ 76%] Building CXX object gtk3/CMakeFiles/im-fcitx5-gtk3.dir/gtk3inputwindow.cpp.o
+[ 83%] Built target tipe-gtk-candidate-smoke
+[ 86%] Linking CXX shared module libim-fcitx5.so
+[ 96%] Built target im-fcitx5-gtk4
+[100%] Linking CXX shared module im-fcitx5.so
+[100%] Built target im-fcitx5-gtk3
+Test project /home/lin/.cache/tipe/fcitx5-gtk/build
+    Start 1: tipe-gtk-candidate-smoke
+1/1 Test #1: tipe-gtk-candidate-smoke .........   Passed    0.07 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   0.07 sec
+GTK3=ON GTK4=ON
+Build output: /home/lin/.cache/tipe/fcitx5-gtk/build
+Existing applications keep their loaded module until they are restarted.

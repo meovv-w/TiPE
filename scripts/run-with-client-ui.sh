@@ -12,6 +12,10 @@ if [[ -n "$gtk_path" ]]; then
   [[ -n "${GTK_PATH:-}" ]] && gtk_path+="${gtk_path:+:}$GTK_PATH"
   export GTK_PATH="$gtk_path"
 fi
+gtk3_cache="$gtk_prefix/lib/gtk-3.0/3.0.0/immodules.cache"
+if [[ -f "$gtk3_cache" ]]; then
+  export GTK_IM_MODULE_FILE="$gtk3_cache"
+fi
 qt_plugins="$qt_prefix/lib/qt6/plugins"
 if [[ -d "$qt_plugins" ]]; then
   qt_plugin_path="$qt_plugins"
