@@ -93,6 +93,45 @@ int main() {
     restarted.reset();
     assert(type(restarted, "izai").candidates.front().text == "izai");
   }
+  // A personal typo can also be valid pinyin. Surface the word the user
+  // actually chose, while keeping the ordinary interpretation first.
+  const auto exact_dir = dir + "-exact";
+  std::filesystem::remove_all(exact_dir);
+  std::string ordinary_first;
+  {
+    tipe::Engine e(exact_dir);
+    e.setContext("correction-editor");
+    ordinary_first = type(e, "shangai").candidates.front().text;
+    assert(ordinary_first == "删改");
+    for (int i = 0; i < 2; ++i) correct(e, "shangai", "shanghai", "伤害");
+    assert(!e.learner().exact_repair("shangai", "correction-editor"));
+    correct(e, "shangai", "shanghai", "伤害");
+    e.reset();
+    const auto v = type(e, "shangai");
+    assert(v.candidates.front().text == ordinary_first);
+    assert(v.candidates[1].text == "伤害" && v.candidates[1].inferred);
+    assert(v.candidates[1].consumed == 7);
+    assert(e.key("2").commit == "伤害");
+    assert(e.learner().wait_until_idle(3s));
+    assert(e.learner().exact_repair("shangai", "correction-editor")->count == 3);
+    e.setContext("elsewhere");
+    assert(type(e, "shangai").candidates[1].text != "伤害");
+    e.setContext("correction-editor");
+    e.setSensitive(true);
+    assert(type(e, "shangai").candidates[1].text != "伤害");
+  }
+  {
+    tipe::Engine e(exact_dir);
+    e.setContext("correction-editor");
+    assert(type(e, "shangai").candidates[1].text == "伤害");
+    correct(e, "shangai", "shanghai", "上海");
+    assert(!e.learner().exact_repair("shangai", "correction-editor"));
+    assert(e.learner().rollback());
+    assert(e.learner().exact_repair("shangai", "correction-editor")->text == "伤害");
+    assert(e.learner().clear());
+    assert(!e.learner().exact_repair("shangai", "correction-editor"));
+  }
+  std::filesystem::remove_all(exact_dir);
   // Exercise the other edit classes through the same physical-key semantic
   // path: typo, deletion, retyping, then an explicit complete Chinese choice.
   // A usable mature decode remains protected even after a rule activates.

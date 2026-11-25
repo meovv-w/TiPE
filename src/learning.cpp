@@ -1,5 +1,6 @@
 #include "tipe/learning.hpp"
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstdlib>
 #include <charconv>
@@ -140,6 +141,32 @@ static std::string compact_pinyin(std::string s) {
   s.erase(std::remove(s.begin(), s.end(), '\''), s.end());
   return s;
 }
+static constexpr std::string_view repair_prefix = "@repair:";
+
+static void index_entries(LearningModel &model) {
+  for (size_t index = 0; index < model.entries.size(); ++index) {
+    const auto &entry = model.entries[index];
+    if (entry.pinyin.starts_with(repair_prefix)) {
+      const auto separator = entry.pinyin.find(':', repair_prefix.size());
+      if (separator != std::string::npos)
+        model.exact_index[entry.pinyin.substr(0, separator) + "\t" + entry.context].push_back(index);
+      continue;
+    }
+    model.exact_index[compact_pinyin(entry.pinyin) + "\t" + entry.context].push_back(index);
+    auto &preference = model.text_preferences[entry.text];
+    preference = std::min(1000000, preference + static_cast<int>(entry.count));
+    if (!entry.pinyin.starts_with("@literal:"))
+      model.language_model.observe(entry.text, entry.context, entry.count);
+  }
+}
+
+static bool preference_order(const PersonalEntry &a, const PersonalEntry &b) {
+  if (a.count != b.count) return a.count > b.count;
+  if (a.pinyin != b.pinyin) return a.pinyin < b.pinyin;
+  if (a.text != b.text) return a.text < b.text;
+  return a.context < b.context;
+}
+
 int Learner::preference(const std::string&t)const{auto m=snapshot_.load();if(!m)return 0;auto i=m->text_preferences.find(t);return i==m->text_preferences.end()?0:i->second;}
 std::vector<PersonalEntry> Learner::exact_entries(const std::string& raw,
                                                    const std::string& context) const {
@@ -160,6 +187,59 @@ std::vector<PersonalEntry> Learner::exact_entries(const std::string& raw,
   add(context); if (out.size() < 16 && !context.empty()) add("");
   return out;
 }
+std::vector<PersonalPrefix> Learner::prefix_entries(std::string_view raw,
+                                                  const std::string& context) const {
+  constexpr size_t max_results = 2;
+  constexpr size_t min_spelling = 3;
+  constexpr size_t max_consumed = 64;
+  std::vector<PersonalPrefix> result;
+  const auto snapshot = snapshot_.load();
+  if (!snapshot || snapshot->exact_index.empty() || context.empty() ||
+      raw.size() <= min_spelling) return result;
+
+  // Map compact spelling positions back to raw bytes so a typed apostrophe
+  // remains a separator and selecting a prefix leaves a clean suffix.
+  std::array<char, max_consumed> spelling;
+  std::array<size_t, max_consumed> boundaries;
+  size_t letters = 0;
+  const auto limit = std::min(raw.size() - 1, max_consumed);
+  for (size_t pos = 0; pos < limit; ++pos) {
+    const auto key = raw[pos];
+    if (key >= 'a' && key <= 'z') {
+      spelling[letters] = key;
+      boundaries[letters++] = pos + 1;
+    } else if (key != '\'' || pos == 0 || raw[pos - 1] == '\'') {
+      break;
+    }
+  }
+  std::string key;
+  key.reserve(letters + 1 + context.size());
+  for (size_t length = letters; length >= min_spelling; --length) {
+    size_t consumed = boundaries[length - 1];
+    if (raw[consumed] == '\'' && consumed < max_consumed && consumed + 1 < raw.size()) ++consumed;
+    if (raw[consumed] < 'a' || raw[consumed] > 'z') continue;
+    key.assign(spelling.data(), length);
+    key += '\t';
+    key += context;
+    const auto found = snapshot->exact_index.find(key);
+    if (found == snapshot->exact_index.end()) continue;
+
+    // Snapshot indexes follow the model's descending confirmation counts.
+    // Canonical and abbreviated rows can point to the same visible choice.
+    for (const auto index : found->second) {
+      const auto &entry = snapshot->entries[index];
+      if (entry.count < 3) break;
+      const bool duplicate = std::any_of(result.begin(), result.end(),
+          [&](const PersonalPrefix &prefix) {
+            return prefix.consumed == consumed && prefix.entry.text == entry.text;
+          });
+      if (duplicate) continue;
+      result.push_back({entry, consumed});
+      if (result.size() == max_results) return result;
+    }
+  }
+  return result;
+}
 bool Learner::literal_preferred(const std::string& raw, const std::string& context) const {
   if (raw.size() < 3 || raw.size() > 64) return false;
   auto snapshot = snapshot_.load();
@@ -170,6 +250,26 @@ bool Learner::literal_preferred(const std::string& raw, const std::string& conte
     if (index < snapshot->entries.size() && snapshot->entries[index].count >= 3 &&
         snapshot->entries[index].text == raw) return true;
   return false;
+}
+
+std::optional<PersonalEntry> Learner::exact_repair(const std::string& raw,
+                                                   const std::string& context) const {
+  const auto snapshot = snapshot_.load();
+  if (raw.size() > correction::RuleStore::kMaxRawLength ||
+      !snapshot || !snapshot->corrections.contains(context)) return std::nullopt;
+  const auto found = snapshot->exact_index.find(std::string(repair_prefix) + raw + "\t" + context);
+  if (found == snapshot->exact_index.end() || found->second.empty()) return std::nullopt;
+  const auto &best = snapshot->entries[found->second.front()];
+  if (best.count < 3) return std::nullopt;
+  const auto canonical = best.pinyin.substr(repair_prefix.size() + raw.size() + 1);
+  if (canonical.empty() || best.text.empty()) return std::nullopt;
+
+  // With conflicting evidence, require at least 80% of confirmed repairs.
+  uint64_t competing = 0;
+  for (size_t i = 1; i < found->second.size(); ++i)
+    competing += snapshot->entries[found->second[i]].count;
+  if (best.count < 4 * competing) return std::nullopt;
+  return PersonalEntry{canonical, best.text, best.context, best.count};
 }
 
 std::vector<std::string> Learner::correction_candidates(const std::string& raw,
@@ -332,16 +432,21 @@ void Learner::process(const Event& incoming) {
   // Generalized single-edit evidence is deliberately separate from exact
   // preferences. It only becomes active after repeated, varied explicit
   // correction examples in the same low-sensitivity application context.
-  if (!inferred && !corrected_from.empty() && phrase.context.size() <= 512 &&
+  if (!corrected_from.empty() && phrase.context.size() <= 512 &&
       clean(phrase.context) == phrase.context) {
     const auto canonical = compact_pinyin(phrase.pinyin);
     auto it = corrections_.find(phrase.context);
-    if (it != corrections_.end()) it->second.observe(corrected_from, canonical);
-    else if (corrections_.size() < 16) {
+    bool accepted = false;
+    if (it != corrections_.end()) {
+      accepted = it->second.observe(corrected_from, canonical);
+    } else if (corrections_.size() < 16) {
       correction::RuleStore rules;
-      if (rules.observe(corrected_from, canonical))
+      accepted = rules.observe(corrected_from, canonical);
+      if (accepted)
         corrections_.emplace(phrase.context, std::move(rules));
     }
+    if (accepted && compact_pinyin(typed) == canonical)
+      record(std::string(repair_prefix) + corrected_from + ":" + canonical);
   }
 }
 void Learner::publish(bool force,bool rotate){
@@ -350,17 +455,9 @@ void Learner::publish(bool force,bool rotate){
  // Keep publication deterministic when counts tie.  `counts_` is an
  // unordered map, so comparing only count would otherwise rewrite the
  // model on every batch even when the learned data did not change.
- std::sort(m->entries.begin(),m->entries.end(),[](const auto&a,const auto&b){
-   if (a.count != b.count) return a.count > b.count;
-   if (a.pinyin != b.pinyin) return a.pinyin < b.pinyin;
-   if (a.text != b.text) return a.text < b.text;
-   return a.context < b.context;
- });
+ std::sort(m->entries.begin(),m->entries.end(),preference_order);
  if(m->entries.size()>4096)m->entries.resize(4096);
- for(size_t i=0;i<m->entries.size();++i){auto const&e=m->entries[i];m->text_preferences[e.text]=std::min(1000000,m->text_preferences[e.text]+(int)std::min<uint64_t>(e.count,1000000));m->exact_index[compact_pinyin(e.pinyin)+"\t"+e.context].push_back(i);}
- for(const auto &entry:m->entries)
-   if(!entry.pinyin.starts_with("@literal:"))
-     m->language_model.observe(entry.text,entry.context,entry.count);
+ index_entries(*m);
  m->corrections = corrections_;
  std::string body;for(auto const&e:m->entries)body+=clean(e.pinyin)+"\t"+clean(e.text)+"\t"+std::to_string(e.count)+"\t"+clean(e.context)+"\n";
  std::vector<std::pair<std::string, correction::Rule>> correction_rows;
@@ -468,7 +565,15 @@ bool Learner::load_file(const std::string&path,bool install){
      if(x.size()!=4||x[0].size()>512||x[1].size()>512||x[3].size()>512)return false;uint64_t c;try{c=std::stoull(x[2]);}catch(...){return false;}if(c>1000000)return false;PersonalEntry e{x[0],x[1],x[3],c};parsed[x[0]+"\t"+x[1]+"\t"+x[3]]=e;if(parsed.size()>4096)return false;}
    if(!install)return true;
    corrections_=std::move(parsed_corrections);
-   counts_=std::move(parsed);generation_=ver;persisted_body_=body;current_valid_=(path==dir_+"/model.current");auto m=std::make_shared<LearningModel>();m->version=ver;for(auto const&[k,v]:counts_)m->entries.push_back(v);for(size_t i=0;i<m->entries.size();++i){auto const&e=m->entries[i];m->text_preferences[e.text]+=std::min(1000000,(int)e.count);m->exact_index[compact_pinyin(e.pinyin)+"\t"+e.context].push_back(i);}auto training=m->entries;std::sort(training.begin(),training.end(),[](const auto&a,const auto&b){if(a.count!=b.count)return a.count>b.count;if(a.pinyin!=b.pinyin)return a.pinyin<b.pinyin;if(a.text!=b.text)return a.text<b.text;return a.context<b.context;});for(const auto &entry:training)if(!entry.pinyin.starts_with("@literal:"))m->language_model.observe(entry.text,entry.context,entry.count);m->corrections=corrections_;snapshot_.store(std::shared_ptr<const LearningModel>(m));return true;
+   counts_=std::move(parsed);generation_=ver;persisted_body_=body;current_valid_=(path==dir_+"/model.current");
+   auto model=std::make_shared<LearningModel>();
+   model->version=ver;
+   for (const auto &[key, entry] : counts_) model->entries.push_back(entry);
+   std::sort(model->entries.begin(),model->entries.end(),preference_order);
+   index_entries(*model);
+   model->corrections=corrections_;
+   snapshot_.store(std::shared_ptr<const LearningModel>(model));
+   return true;
 }
 void Learner::load(){
  if(load_file(dir_+"/model.current"))return;

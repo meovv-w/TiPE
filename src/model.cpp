@@ -252,7 +252,7 @@ std::vector<ModelBackendInfo> ModelSettings::backends() const {
                     "只保存在本机，不发送键盘数据。", "可用", true,
                     selected_ == ModelBackend::TiP});
   result.push_back({ModelBackend::LocalSmall, "本地小模型",
-                    "从反复选择的词句中学习字符搭配，调整后续候选排序；可另加领域词表。",
+                    "从反复选择的词句中学习汉字搭配，分段选词时也会参考刚选的字词；可另加领域词表。",
                     "后台自动学习；输入时在内存中评分，保留基础词库首选。",
                     "数据和模型文件均留在本机。", available(ModelBackend::LocalSmall)
                       ? "可用（本机自动学习）" : "未安装本地模型",

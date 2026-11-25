@@ -82,9 +82,66 @@ static void language_model_regression() {
   std::filesystem::remove_all(state);
 }
 
+static void segmented_continuation_regression() {
+  const std::string dir = "/tmp/tipe-trained-continuation-test";
+  std::filesystem::remove_all(dir);
+  {
+    tipe::Engine engine(dir);
+    const auto type = [&](std::string_view raw) {
+      engine.reset();
+      for (char c : raw) engine.key(std::string(1, c));
+      return engine.view();
+    };
+    const auto select = [&](std::string_view text) {
+      auto view = engine.key("Tab");
+      const auto candidate = std::find_if(view.candidates.begin(), view.candidates.end(),
+          [&](const auto &item) { return item.text == text; });
+      assert(candidate != view.candidates.end());
+      return engine.select(candidate - view.candidates.begin());
+    };
+    engine.setContext("continuation");
+    for (int round = 0; round < 6; ++round) {
+      if (round < 3) {
+        type("fuze");
+        assert(select("负责").commit == "负责");
+      }
+      type("enze");
+      assert(select("恩泽").commit == "恩泽");
+      assert(engine.learner().wait_until_idle(std::chrono::seconds(5)));
+    }
+    assert(engine.learner().models().select(tipe::ModelBackend::LocalSmall));
+    const auto standalone = type("ze");
+    assert(standalone.candidates.front().text == "则");
+    assert(standalone.candidates[1].text != "责");
+    assert(engine.learner().exact_entries("ze", "continuation").empty());
+
+    type("fuzeren");
+    const auto unseen = select("负");
+    assert(unseen.commit == "负" && unseen.preedit == "zeren");
+    assert(engine.learner().exact_entries("zeren", "continuation").empty());
+    assert(engine.learner().model()->language_model.supports_continuation("负", "责任", "continuation"));
+    assert(!engine.learner().model()->language_model.supports_continuation("负", "责任", "elsewhere"));
+
+    // Compare the same suffix with and without a previously selected prefix.
+    type("fuze");
+    const auto after = select("负");
+    assert(after.commit == "负" && after.preedit == "ze");
+    assert(after.candidates.front().text == standalone.candidates.front().text);
+    assert(after.candidates[1].text == "责");
+    assert(engine.key("2").commit == "责");
+
+    engine.setContext("elsewhere");
+    const auto unrelated = type("ze");
+    type("fuze");
+    assert(select("负").candidates[1].text == unrelated.candidates[1].text);
+  }
+  std::filesystem::remove_all(dir);
+}
+
 int main() {
   language_model_regression();
   trained_ranking_regression();
+  segmented_continuation_regression();
   const std::string dir = "/tmp/tipe-local-small-test";
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir);

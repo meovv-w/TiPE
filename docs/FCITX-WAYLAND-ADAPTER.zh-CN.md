@@ -98,6 +98,8 @@ Chromium 150 的 text-input-v3 会在确认前暂存用途和光标信息。仅�
 这是协议能力回退，不使用浏览器名称分支。不能提供用途的客户端会保持
 原文回退，诊断日志会说明原因；优先使用能提供用途的 GTK/Qt 桥接。
 
+Chromium 150 在部分重新激活中会沿用旧字段用途，导致本次激活没有发出用途事件。Chromium 157 将字段用途和已知光标矩形放进激活事务。隔离 niri 对照中，157 的八次激活均带用途，已知光标位置的四次也立即发送了矩形。Chromium 150 的用户可升级后重新测试原输入框。[Chromium 的激活实现](https://github.com/chromium/chromium/blob/157.0.8103.78/ui/ozone/platform/wayland/host/zwp_text_input_v3.cc#L174-L207)
+
 XIM 本身不能传递敏感字段标志。真实 Wine ES_PASSWORD 仍将按键送给
 输入法，因此 TiPE 默认对全部 XIM 输入关闭观察、个人学习和云端工作，
 保留正常中文输入。不能把“没有密码标志”当作允许记录的证据。

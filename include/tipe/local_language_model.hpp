@@ -12,6 +12,8 @@ class LocalLanguageModel {
  public:
   void observe(std::string_view text, std::string_view context, uint64_t support);
   double score(std::string_view text, std::string_view context) const;
+  bool supports_continuation(std::string_view preceding, std::string_view candidate,
+                             std::string_view context) const;
   size_t transitions() const { return transitions_; }
  private:
   struct Context {

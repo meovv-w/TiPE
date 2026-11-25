@@ -66,4 +66,19 @@ double LocalLanguageModel::score(std::string_view text,std::string_view context)
   }
   return score/chars.size();
 }
+
+bool LocalLanguageModel::supports_continuation(std::string_view preceding,
+                                               std::string_view candidate,
+                                               std::string_view context) const {
+  const auto found = contexts_.find(std::string(context));
+  if (found == contexts_.end() || preceding.empty() || candidate.empty()) return false;
+  const auto left = characters(preceding);
+  const auto right = characters(candidate);
+  if (left.empty() || right.empty()) return false;
+  const auto &model = found->second;
+  const auto pair = model.pairs.find(pair_key(left.back(), right.front()));
+  if (pair == model.pairs.end() || pair->second < 3) return false;
+  const auto total = model.totals.find(left.back());
+  return total != model.totals.end() && 4 * uint64_t(pair->second) >= 3 * uint64_t(total->second);
+}
 }

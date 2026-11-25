@@ -129,6 +129,7 @@ class Engine {
     prefix_cache_input_.clear();prefix_cache_base_.clear();prefix_cache_expanded_.clear();
   }
   void update(bool reset_page = true); void refreshCandidates(); void addPrefixCandidates(); bool english_like() const; std::vector<Candidate> lookup(const std::string&) const;
+  void addLearnedPrefixCandidates();
   View acceptCandidate(size_t index, const std::string& trigger);
   View commitWithKey(const std::string& trigger);
   void rememberCorrectionOrigin();
@@ -150,6 +151,7 @@ class Engine {
   // Collapsing the grid keeps candidate focus; Home/End or Left at its
   // first item explicitly return focus to the independent spelling cursor.
   bool editing_preedit_{};
+  bool continuing_segment_{};
 #ifdef TIPE_HAS_LIBIME
   std::shared_ptr<libime::PinyinIME> libime_ime_; std::unique_ptr<libime::PinyinContext> libime_ctx_;
 #endif

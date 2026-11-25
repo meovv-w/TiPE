@@ -424,7 +424,24 @@ int main(){using namespace tipe; compact_arrow_regression(); retained_result_reg
    assert(!boundary.restorableCommit());
  }
  { Engine chained("/tmp/tipe-chain-test"); chained.learner().clear(); for(char c:std::string("nihao")) chained.key(std::string(1,c)); auto cv=chained.key("Down"); size_t first=0; for(size_t i=0;i<cv.candidates.size();++i) if(cv.candidates[i].text=="你"){first=i;break;} chained.select(first); chained.key("Esc"); for(char c:std::string("zhongguo")) chained.key(std::string(1,c)); chained.key("Space"); assert(chained.learner().wait_until_idle(std::chrono::seconds(2))); for(const auto &entry: chained.learner().model()->entries) assert(entry.text!="你中国"); }
- { std::filesystem::remove_all("/tmp/tipe-personal-test"); Engine personal("/tmp/tipe-personal-test");
+ const std::string personal_dir = "/tmp/tipe-personal-test";
+ const auto spell = [](Engine &engine, const std::string &spelling) {
+   View view;
+   for (const char key : spelling) view = engine.key(std::string(1, key));
+   return view;
+ };
+ const auto personal_prefix = [](const View &view, size_t consumed) {
+   for (size_t i = 0; i < view.candidates.size(); ++i)
+     if (view.candidates[i].text == "我操" && view.candidates[i].consumed == consumed) return i;
+   return view.candidates.size();
+ };
+ std::string base_long_first;
+ { std::filesystem::remove_all(personal_dir); Engine personal(personal_dir);
+   personal.setContext("personal-editor");
+   auto untrained = spell(personal, "wocnihao");
+   assert(!untrained.candidates.empty());
+   base_long_first = untrained.candidates.front().text;
+   assert(personal_prefix(untrained, 3) == untrained.candidates.size());
    for (int round = 0; round < 3; ++round) {
      personal.reset(); for (char c : std::string("woc")) personal.key(std::string(1,c));
      auto view = personal.key("Down"); size_t i = 0;
@@ -438,6 +455,34 @@ int main(){using namespace tipe; compact_arrow_regression(); retained_result_reg
    personal.reset(); for (char c : std::string("woc")) personal.key(std::string(1,c));
    auto learned = personal.key("Down"); assert(!learned.candidates.empty());
    assert(learned.candidates.front().text == "我操");
+   personal.reset();
+   auto joined = spell(personal, "wocnihao");
+   assert(joined.candidates.front().text == base_long_first);
+   assert(personal_prefix(joined, 3) == 1);
+   const auto prefix = personal.key("2");
+   assert(prefix.commit == "我操" && prefix.preedit == "nihao");
+   assert(personal.key("Space").commit == "你好");
+
+   personal.setContext("unrelated-editor");
+   auto unrelated = spell(personal, "wocnihao");
+   assert(personal_prefix(unrelated, 3) == unrelated.candidates.size());
+   personal.setContext("personal-editor");
+   personal.setSensitive(true);
+   auto sensitive = spell(personal, "wocnihao");
+   assert(personal_prefix(sensitive, 3) == sensitive.candidates.size());
+ }
+ { Engine restarted(personal_dir);
+   restarted.setContext("personal-editor");
+   const auto separated = spell(restarted, "wo'cao'nihao");
+   const auto match = personal_prefix(separated, 7);
+   assert(match == 1);
+   const auto prefix = restarted.select(match);
+   assert(prefix.commit == "我操" && prefix.preedit == "nihao");
+   restarted.reset();
+   assert(restarted.learner().clear());
+   const auto cleared = spell(restarted, "wocnihao");
+   assert(cleared.candidates.front().text == base_long_first);
+   assert(personal_prefix(cleared, 3) == cleared.candidates.size());
  }
  // Physical key edges and navigation commands are observable independently
  // from composition semantics.  This guards the adapter-facing telemetry

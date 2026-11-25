@@ -180,6 +180,7 @@ class CloudWorker {
 };
 
 struct PersonalEntry { std::string pinyin, text, context; uint64_t count{}; };
+struct PersonalPrefix { PersonalEntry entry; size_t consumed; };
 struct LearningModel { LocalLanguageModel language_model; uint64_t version{}; std::vector<PersonalEntry> entries; std::unordered_map<std::string, int> text_preferences; std::unordered_map<std::string, std::vector<size_t>> exact_index; std::unordered_map<std::string, correction::RuleStore> corrections; };
 // Optional domain lexicon, separate from the learned character model.
 struct LocalSmallCandidate { std::string pinyin, text, context; int score{}; };
@@ -248,7 +249,11 @@ public:
   // Immutable, context-scoped lookup: at most 16 results, with at least three
   // observations of the canonical pinyin or the actual typed abbreviation.
   std::vector<PersonalEntry> exact_entries(const std::string& raw, const std::string& context) const;
+  std::vector<PersonalPrefix> prefix_entries(std::string_view raw,
+                                             const std::string& context) const;
   bool literal_preferred(const std::string& raw, const std::string& context) const;
+  // Repeated explicit repairs for this exact typo, scoped to its application.
+  std::optional<PersonalEntry> exact_repair(const std::string& raw, const std::string& context) const;
   std::vector<std::string> correction_candidates(const std::string& raw, const std::string& context) const;
   bool wait_until_idle(std::chrono::milliseconds) const;
   CloudWorkerStatus cloud_status() const;

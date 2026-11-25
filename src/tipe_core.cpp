@@ -447,9 +447,21 @@ void Engine::update(bool reset_page) {
     size_t suffix=0;
     while(suffix<previous.size()-common && suffix<decoded.size()-common &&
           previous[previous.size()-suffix-1]==decoded[decoded.size()-suffix-1]) ++suffix;
-    if(common<previous.size()-suffix) libime_ctx_->erase(common,previous.size()-suffix);
+    const auto old_end = previous.size()-suffix;
+    const auto new_end = decoded.size()-suffix;
+    if (common < old_end) {
+      if (common < new_end && (common || suffix)) {
+        // The context is never used to select LibIME nodes. Mutate only the
+        // text buffer here so the following nonempty type() updates the
+        // lattice once, with the final replacement rather than an
+        // intermediate spelling that the user never entered.
+        libime_ctx_->InputBuffer::erase(common, old_end);
+      } else {
+        libime_ctx_->erase(common, old_end);
+      }
+    }
     libime_ctx_->setCursor(common);
-    if(common<decoded.size()-suffix) libime_ctx_->type(decoded.substr(common,decoded.size()-common-suffix));
+    if (common < new_end) libime_ctx_->type(std::string_view(decoded).substr(common, new_end-common));
     // LibIME's stream already contains N-best sentences, word prefixes and
     // individual characters in language-model order. Enumerating arbitrary
     // character cursors reordered partial words and wasted decoder work.
@@ -514,6 +526,19 @@ void Engine::update(bool reset_page) {
         return a.score > b.score;
       });
       for(size_t i=0;i<positions.size();++i) candidates_[positions[i]]=std::move(lower[i].candidate);
+      // Use only the last chunk selected within this still-active spelling.
+      // Search the bounded full-suffix candidates for a strongly supported
+      // transition across the user's split. Do not change the base first.
+      if (continuing_segment_ && !chunks_.empty() && candidates_.size() > 1) {
+        const auto &preceding = chunks_.back().text;
+        const auto begin = candidates_.begin() + 1;
+        const auto end = candidates_.begin() + std::min<size_t>(32, candidates_.size());
+        const auto continuation = std::find_if(begin, end, [&](const Candidate &candidate) {
+          return candidate.consumed == raw_.size() && !candidate.pinyin.empty() &&
+                 snapshot->language_model.supports_continuation(preceding, candidate.text, context_);
+        });
+        if (continuation != end) std::rotate(begin, continuation, continuation + 1);
+      }
     }
     const auto local = learner_->models().local_small_candidates(raw_, context_);
     for (auto it = local.rbegin(); it != local.rend(); ++it) {
@@ -559,6 +584,24 @@ void Engine::update(bool reset_page) {
     }
   }
 #endif
+  // An exact repair remembers the actual text the user chose. Keep a usable
+  // base result first, and avoid decoding the corrected spelling again.
+  if (!sensitive_ && !windowed) {
+    if (const auto repair = learner_->exact_repair(raw_, context_)) {
+      auto duplicate = std::find_if(candidates_.begin(), candidates_.end(), [&](const Candidate &candidate) {
+        return candidate.text == repair->text && candidate.consumed == raw_.size();
+      });
+      const bool usable_first = !candidates_.empty() && !candidates_.front().pinyin.empty() &&
+                                !candidates_.front().inferred;
+      const size_t position = usable_first ? 1 : 0;
+      if (duplicate == candidates_.end()) {
+        candidates_.insert(candidates_.begin() + position,
+                           {repair->text, repair->pinyin, 0, raw_.size(), true});
+      } else if (duplicate > candidates_.begin() + position) {
+        std::rotate(candidates_.begin() + position, duplicate, duplicate + 1);
+      }
+    }
+  }
   // Explicit repeated choices have their own exact-input tier. Preserve the
   // decoder ordering of every other candidate, including the entire base
   // list for inputs with no matching personal evidence.
@@ -594,6 +637,7 @@ void Engine::update(bool reset_page) {
         [&](const Candidate &candidate){return candidate.text==raw_;}),candidates_.end());
     candidates_.insert(candidates_.begin(),{raw_,{},0,raw_.size(),false});
   }
+  addLearnedPrefixCandidates();
 }
 void Engine::refreshCandidates() {
   std::string selected; size_t selected_consumed = 0;
@@ -622,6 +666,25 @@ void Engine::refreshCandidates() {
     page_ = cursor_ / candidatePageSize();
   }
 }
+void Engine::addLearnedPrefixCandidates() {
+  if (sensitive_) return;
+  size_t position = std::min<size_t>(1, candidates_.size());
+  for (const auto &prefix : learner_->prefix_entries(raw_, context_)) {
+    const auto existing = std::find_if(candidates_.begin(), candidates_.end(),
+        [&](const Candidate &candidate) {
+          return candidate.text == prefix.entry.text && candidate.consumed == prefix.consumed;
+        });
+    if (existing == candidates_.begin() && existing != candidates_.end()) continue;
+    Candidate candidate{prefix.entry.text, prefix.entry.pinyin, 0, prefix.consumed};
+    if (existing != candidates_.end()) {
+      candidate = std::move(*existing);
+      candidates_.erase(existing);
+    }
+    candidates_.insert(candidates_.begin() + position, std::move(candidate));
+    ++position;
+  }
+}
+
 void Engine::addPrefixCandidates() {
 #ifdef TIPE_HAS_LIBIME
   // Prefix enumeration is meaningful only for an active Chinese spelling.
@@ -751,6 +814,7 @@ View Engine::modeSwitch() {
       if (!raw_.empty()) recordCommitChunk(raw_, "");
       raw_.clear();
       preedit_cursor_ = 0;
+      continuing_segment_ = false;
     }
     suspended_.clear();
     suspended_cursor_ = 0;
@@ -868,7 +932,8 @@ View Engine::key(const std::string& k,bool release){
      rememberCorrectionOrigin();
      const auto begin = prev_utf8_boundary(raw_, preedit_cursor_);
      raw_.erase(begin, preedit_cursor_ - begin); preedit_cursor_ = begin;
-     if(raw_.empty()) literal_token_=false; update();
+     if(raw_.empty()) { literal_token_=false; continuing_segment_=false; }
+     update();
    }
    else if(raw_.empty() && !chunks_.empty() && !chunks_.back().pinyin.empty()) {
      // Restore the last committed Chinese chunk as editable pinyin.
@@ -891,7 +956,7 @@ View Engine::key(const std::string& k,bool release){
      rememberCorrectionOrigin();
      const auto end = next_utf8_boundary(raw_, preedit_cursor_);
      raw_.erase(preedit_cursor_, end - preedit_cursor_);
-     if(raw_.empty()) literal_token_=false;
+     if(raw_.empty()) { literal_token_=false; continuing_segment_=false; }
      update();
      return edit_view();
    }
@@ -1108,6 +1173,7 @@ View Engine::acceptCandidate(size_t index,const std::string& trigger) {
   const std::string before=raw_;
   recordCommitChunk(candidate.text, raw_.substr(0,candidate.consumed));
   raw_.erase(0,candidate.consumed);
+  continuing_segment_ = !raw_.empty();
   preedit_cursor_ = preedit_cursor_ >= candidate.consumed
                         ? preedit_cursor_ - candidate.consumed : 0;
   if (raw_.empty()) literal_token_ = false;
@@ -1161,6 +1227,7 @@ View Engine::commitLiteral(const std::string& trigger) {
   const std::string correction_origin = correction_origin_;
   recordCommitChunk(out, {});
   raw_.clear(); suspended_.clear(); preedit_cursor_=0; suspended_cursor_=0;
+  continuing_segment_ = false;
   correction_origin_.clear(); literal_token_=false; update(); expanded_=false; cursor_=0; page_=0;
   Event event;
   event.type=EventType::Commit;
@@ -1176,10 +1243,9 @@ View Engine::commitLiteral(const std::string& trigger) {
   learnCommit(std::move(event));
   return {raw_,candidates_,cursor_,expanded_,mode_,out,false,preedit_cursor_};
 }
-View Engine::reset(){clearPrefixCache();pending_retained_.clear();++session_; raw_.clear();preedit_cursor_=0;suspended_cursor_=0;correction_origin_.clear();suspended_.clear();committed_.clear();chunks_.clear(); english_touched_=false; literal_token_=false; mode_=Mode::Chinese;
-#ifdef TIPE_HAS_LIBIME
-  if(libime_ctx_) libime_ctx_->cancel();
-#endif
+View Engine::reset(){clearPrefixCache();pending_retained_.clear();++session_; raw_.clear();preedit_cursor_=0;suspended_cursor_=0;correction_origin_.clear();suspended_.clear();committed_.clear();chunks_.clear(); english_touched_=false; literal_token_=false; mode_=Mode::Chinese; continuing_segment_=false;
+ // TiPE owns the selection state. The next update synchronizes the retained
+ // LibIME spelling before reading its lattice, so reset needs no decode.
  last_event_ms_=last_delete_ms_=0; update();expanded_=false;cursor_=0;page_=0;return {raw_,candidates_,cursor_,expanded_,mode_,{},false,preedit_cursor_};}
 std::optional<RestorableCommit> Engine::restorableCommit() const {
   if (mode_ != Mode::Chinese || hasComposition() || chunks_.empty()) return std::nullopt;
@@ -1199,7 +1265,7 @@ View Engine::restoreCommit(const std::string& expected_text) {
   update(); expanded_ = false; cursor_ = 0; page_ = 0; editing_preedit_ = true;
   return {raw_, candidates_, cursor_, expanded_, mode_, {}, true, preedit_cursor_};
 }
-void Engine::invalidateCommitHistory() { chunks_.clear(); committed_.clear(); correction_origin_.clear(); }
+void Engine::invalidateCommitHistory() { chunks_.clear(); committed_.clear(); correction_origin_.clear(); continuing_segment_=false; }
 void Engine::setRetainedVerification(bool enabled) {
   if (verify_retained_ != enabled) pending_retained_.clear();
   verify_retained_=enabled;
