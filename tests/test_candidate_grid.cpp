@@ -81,6 +81,40 @@ int main() {
   assert(varied.cells[1].elide);
   assert(varied.cells[1].rect.width <= options.available_width);
 
+  // youxian can start with a one-character prefix in the third column,
+  // followed by two-character candidates in that column on later rows.
+  std::vector<Candidate> expanded_words(40, {"有限", 32});
+  expanded_words[2] = {"有", 16};
+  expanded_words[12] = {"有线", 32};
+  const auto strip = strip_layout(expanded_words, false);
+  const auto panel = strip_layout(expanded_words, true, 768, 320, 0, 32);
+  assert(panel.bounds.width == strip.bounds.width);
+  assert(panel.rows == 4 && panel.cells.size() == 40);
+  assert(panel.cells[12].column == 2 && !panel.cells[12].elide);
+  assert(panel.cells[32].column == 2 && !panel.cells[32].elide);
+  assert(navigate(panel, 22, Direction::Down).candidate_index == 32);
+  assert(select_label(panel, '3') == 32);
+  assert(hit_test(panel, panel.cells[32].text_rect.x, panel.cells[32].rect.y) == 32);
+
+  // A much longer phrase should use the row's space even when the
+  // compact columns cannot all keep their alignment.
+  expanded_words[12] = {"这是一条更宽的候选文本", 176};
+  auto reflowed = strip_layout(expanded_words, true, 320, 320, 0, 12);
+  assert(reflowed.bounds.width == strip_layout(expanded_words, false, 320).bounds.width);
+  for (const auto &cell : reflowed.cells) assert(!cell.elide);
+  assert(select_label(reflowed, '3') == 12);
+
+  expanded_words[12].text_width = 600;
+  const auto wider = strip_layout(expanded_words, true, 768, 320, 0, 12);
+  assert(wider.bounds.width > strip.bounds.width && wider.bounds.width <= 768);
+  for (const auto &cell : wider.cells) assert(!cell.elide);
+  assert(select_label(wider, '3') == 12);
+  const auto screen_limited = strip_layout(expanded_words, true, 320, 320, 0, 12);
+  assert(screen_limited.bounds.width == 320);
+  assert(select_label(screen_limited, '3') == 12);
+  for (const auto &cell : screen_limited.cells)
+    assert(cell.elide == (cell.candidate_index == 12));
+
   // Area/label/hit invariants across tiny screens, tall screens and huge
   // requested text metrics. Empty or negative areas produce no cells.
   words[2].text_width = std::numeric_limits<int>::max();

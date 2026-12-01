@@ -73,9 +73,9 @@ struct Layout {
 Layout layout(std::span<const Candidate>, const Options&, size_t begin = 0);
 
 // Compact strips scroll within a numbered page to keep selected visible.
-// Compact strip and expanded panel share the initial row's exact geometry.
-// Expanded pages expose up to forty candidates; height clipping scrolls whole
-// rows to keep selected visible, without changing column widths.
+// The expanded panel starts from the compact width and fits up to forty
+// candidates. It widens or reflows cells to show their text, scrolling by
+// whole rows when needed to keep the selection visible.
 Layout strip_layout(std::span<const Candidate>, bool expanded, int width = 768,
                     int height = 320, size_t begin = 0, int selected = -1,
                     int row_height = 28);

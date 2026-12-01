@@ -136,6 +136,7 @@ Layout strip_layout(std::span<const Candidate> candidates, bool expanded,
                     int width, int height, size_t begin, int selected,
                     int row_height) {
   constexpr int control = 30;
+  width = std::max(1, width);
   Options o;
   o.available_width = std::max(1, width - control);
   o.available_height = std::max(1, height);
@@ -173,10 +174,30 @@ Layout strip_layout(std::span<const Candidate> candidates, bool expanded,
   o.expanded = true;
   o.columns = compact.cells.size();
   o.maximum_candidates = 40;
+  // The expanded panel can reuse the compact strip's button space. Measure
+  // every candidate on the page so a short word in the first row does not
+  // cut off longer words in the same column.
+  o.available_width = std::min(width, compact.bounds.width + control);
   for (const auto &cell : compact.cells) o.column_widths.push_back(cell.rect.width);
-  o.available_width = compact.bounds.width;
-  // Build the complete page first. Very long phrases can leave just one
-  // column; scroll this page by whole rows instead of hiding the selection.
+  const int cell_insets = o.label_width + 2 * o.cell_padding;
+  const int panel_insets = 2 * std::min(o.padding, width / 4);
+  const int max_cell_width = width - panel_insets;
+  for (size_t i = begin; i < candidates.size() && i - begin < o.maximum_candidates; ++i) {
+    const int required = static_cast<int>(std::clamp<int64_t>(
+        static_cast<int64_t>(candidates[i].text_width) + cell_insets, 1, max_cell_width));
+    auto &column_width = o.column_widths[(i - begin) % o.columns];
+    column_width = std::max(column_width, required);
+    o.available_width = std::max(o.available_width, required + panel_insets);
+  }
+  int64_t aligned_width = panel_insets + (o.columns - 1) * o.column_gap;
+  for (const int column_width : o.column_widths) aligned_width += column_width;
+  // When the aligned columns cannot fit, let words flow onto the next row
+  // at their natural widths. Keep the same width whether or not we reflow.
+  if (aligned_width > o.available_width) {
+    o.columns = 0;
+    o.column_widths.clear();
+  }
+  // Build the entire page before scrolling by whole rows to the selection.
   o.available_height = 16384;
   auto panel = layout(candidates, o, begin);
   const size_t visible_rows = std::max(1, (height - 2 * o.padding + o.row_gap) /
@@ -202,7 +223,7 @@ Layout strip_layout(std::span<const Candidate> candidates, bool expanded,
     panel.rows = panel.cells.back().row + 1;
     panel.bounds.height = std::min(height, static_cast<int>(2 * o.padding + panel.rows * row_height + (panel.rows - 1) * o.row_gap));
   }
-  panel.bounds.width = compact.bounds.width + control;
+  panel.bounds.width = o.available_width;
   return panel;
 }
 

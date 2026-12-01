@@ -21,7 +21,7 @@ TiPE 是基于 **Fcitx5 + LibIME** 的中文拼音输入法。成熟词库负责
 
 ## 输入体验
 
-<img src="docs/assets/candidates.png" alt="TiPE 实际候选窗：默认黑色紧凑单行，展开保持列数和宽度" width="100%">
+<img src="docs/assets/candidates.png" alt="TiPE 实际候选窗：默认黑色紧凑单行，展开显示多行候选" width="100%">
 
 | 你在做什么 | TiPE 的行为 |
 | --- | --- |
