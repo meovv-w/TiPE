@@ -327,25 +327,14 @@ bool Engine::english_like()const{
  std::string lower = raw_;
  std::transform(lower.begin(), lower.end(), lower.begin(),
                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
- if (lower.starts_with("http") || lower.starts_with("www.") ||
-     raw_.front() == '/' || raw_.find('.') != std::string::npos ||
-     raw_.find('/') != std::string::npos || raw_.find('_') != std::string::npos)
+ if (lower.starts_with("http") || raw_.find_first_of("./_-") != std::string::npos)
    return true;
- // Mixed alphanumeric identifiers are common in source trees and URLs. Keep
- // the numeric candidate keys available for ordinary pinyin (ni1/shi2), but
- // recognize unambiguous identifier prefixes as literal text.
- if ((lower == "v" || lower == "x" ||
-      ((lower.starts_with("v") || lower.starts_with("x")) &&
-       std::any_of(raw_.begin(), raw_.end(), [](unsigned char c) { return std::isdigit(c); })) ||
-      lower.starts_with("x86") || lower.starts_with("x64") ||
-      lower.starts_with("arm") || lower.starts_with("lib") ||
-      (std::any_of(raw_.begin(), raw_.end(), [](unsigned char c) { return std::isdigit(c); }) &&
-       (lower.starts_with("sha") || lower.starts_with("utf") || lower.starts_with("gpu"))))
-     && raw_.size() >= 1) return true;
- if(raw_.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=std::string::npos)return false;
+ // The key handler consumes numeric candidate selections before inserting
+ // digits. A digit already present in the preedit belongs to a literal token.
+ if (lower == "v" || raw_.find_first_of("0123456789") != std::string::npos) return true;
+ if(raw_.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")!=std::string::npos)return false;
  if(std::any_of(raw_.begin(),raw_.end(),[](unsigned char ch){return std::isupper(ch);})) return true;
- // A few language independent spelling signals catch code/English tokens
-  // without treating ordinary unknown pinyin (e.g. shanghai) as English.
+ // Recognize English words and identifiers by their complete spelling.
  static const std::unordered_set<std::string> software={
    "github","docker","start","foobar","typescript","javascript","python",
    "discord","terminal","chromium","firefox","telegram","flatpak","kubernetes",
@@ -379,7 +368,8 @@ bool Engine::english_like()const{
    "value","sum","build","modules","ui","gitlab","codeberg","docs","cdn","mirror",
    "pypi","crates","npmjs","dev","qt","gtk","wayland","fcitx","kernel","gnu","developer",
    "wikipedia","openai","chatgpt","news","ycombinator","bugs","mail","login","media","files","go",
-   "src","cache","logs","session","jsonl","com","org","net","io","app","example"
+   "src","cache","logs","session","jsonl","com","org","net","io","app","example",
+   "english","libime","libtipe","cplusplus","static","test"
  };
  if(software.contains(raw_)) return true;
  // Inflected forms and common derivations are frequent in normal English
@@ -393,22 +383,8 @@ bool Engine::english_like()const{
      if (software.contains(root) && root.size() >= 4) return true;
    }
  }
- for(const auto *seq : {"ck","th","ph","st","str","oo","ee"}) if(raw_.find(seq)!=std::string::npos) return true;
- // Pinyin syllables do not contain runs of three consonants.  This catches
- // generic code/URL/path fragments such as `www`, `usr`, and `example`
- // (`mpl`) without maintaining a dictionary of English words.
- size_t consonants = 0;
- std::string run;
- for (unsigned char ch : raw_) {
-   if (std::isalpha(ch) && std::string_view("aeiouyAEIOUY").find(ch) == std::string_view::npos)
-     { ++consonants; run.push_back(static_cast<char>(ch)); }
-   else { consonants = 0; run.clear(); }
- if (consonants >= 3 && run.rfind("ng", 0) != 0 &&
-       (run.find_first_not_of("ngNG") != std::string::npos ||
-                           run.front() == 'w' || run.front() == 'W') &&
-        raw_.size() >= 6 && raw_.find("sh") == std::string::npos &&
-        raw_.find("zh") == std::string::npos && raw_.find("ch") == std::string::npos) return true;
- }
+ // Let LibIME interpret unknown lowercase text. A run of consonants can
+ // represent several abbreviated syllables, including inside a full spelling.
  return false;
 }
 std::vector<Candidate> Engine::lookup(const std::string& s) const {
@@ -1083,7 +1059,6 @@ View Engine::key(const std::string& k,bool release){
  // (ports, query parameters and versioned paths), not candidate-selection
  // keys.  Keep the normal 1..9/0 selection behavior for Chinese pinyin.
  if(k.size()==1 && std::isdigit((unsigned char)k[0]) && !english_like() && !literal_token_ &&
-    raw_.find_first_of("0123456789") == std::string::npos &&
     raw_ != "x" && raw_ != "sha" && raw_ != "utf" && raw_ != "gpu" && raw_ != "arm") {
    refreshCandidates(); size_t d=k[0]-'0'; size_t n=(d==0?9:d-1); size_t idx=(cursor_/10)*10+n; if(idx<candidates_.size()) return acceptCandidate(idx,k);
  }
@@ -1093,7 +1068,7 @@ View Engine::key(const std::string& k,bool release){
  // example `:8080` or `?page=2`).  They must bypass numeric candidate
  // selection, which is only meaningful while decoding Chinese pinyin.
  if(k.size()==1 && std::isdigit(static_cast<unsigned char>(k[0])) &&
-    (english_like() || literal_token_ || raw_.find_first_of("0123456789") != std::string::npos ||
+    (english_like() || literal_token_ ||
      raw_ == "x" || raw_ == "sha" ||
      raw_ == "utf" || raw_ == "gpu" || raw_ == "arm")) {
    insert_text(k); update(); return edit_view();

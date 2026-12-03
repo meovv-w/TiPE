@@ -4,6 +4,8 @@
 #include <thread>
 #include <chrono>
 #include <filesystem>
+#include <string_view>
+#include <utility>
 static void retained_result_regression() {
  using namespace tipe;
  const std::string dir="/tmp/tipe-retained-core-test";
@@ -186,11 +188,27 @@ int main(){using namespace tipe; compact_arrow_regression(); retained_result_reg
  for(size_t i=0;i<prefix_index;++i) e.key("Right");
  v=e.key("Space"); assert(v.commit=="你" && v.preedit=="hao" && e.raw()=="hao");
  v=e.key("ShiftTab"); assert(!v.expanded);
- // Expanding at a cursor inside a syllable must not invent a shorter
- // consumption boundary for a complete candidate. Every visible 你好 uses
- // all of nihao; every 你 leaves exactly hao. Selecting any such entry must
- // preserve that literal suffix, independent of its candidate index.
  if (e.decoderBackend() == DecoderBackend::LibIME) {
+   // Full pinyin, initials and mixed spellings can resemble English tokens.
+   for (const auto &[spelling, expected] : {
+       std::pair{"xiaolvgaodian", "效率高点"}, std::pair{"nvtongxue", "女同学"},
+       std::pair{"libai", "李白"}, std::pair{"jintiantq", "今天天气"},
+       std::pair{"sdfasd", "时代发生的"}}) {
+     e.reset();
+     for (char c : std::string_view(spelling)) v = e.key(std::string(1, c));
+     assert(!v.candidates.empty() && v.candidates.front().text == expected);
+     v = e.key("Space");
+     assert(v.commit == expected && v.preedit.empty());
+   }
+   e.reset();
+   assert(!e.key("x").candidates.empty());
+   for (char c : std::string_view("86")) v = e.key(std::string(1, c));
+   assert(v.preedit == "x86" && v.candidates.empty());
+   assert(e.key("Space").commit == "x86");
+   // Expanding at a cursor inside a syllable must not invent a shorter
+   // consumption boundary for a complete candidate. Every visible 你好 uses
+   // all of nihao; every 你 leaves exactly hao. Selecting any such entry must
+   // preserve that literal suffix, independent of its candidate index.
    e.reset(); for(char c:std::string("nihao")) e.key(std::string(1,c));
    const auto expanded = e.key("Tab");
    size_t complete_count = 0, prefix_count = 0;
