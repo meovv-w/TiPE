@@ -1,0 +1,110 @@
+diff --git a/src/ui/classic/xcbinputwindow.h b/src/ui/classic/xcbinputwindow.h
+--- a/src/ui/classic/xcbinputwindow.h
++++ b/src/ui/classic/xcbinputwindow.h
+@@ -12,6 +12,7 @@
+ 
+ #include <xcb/xcb.h>
+ #include <xcb/xproto.h>
++#include "fcitx-utils/eventloopinterface.h"
+ #include "fcitx-utils/rect.h"
+ #include "fcitx/inputcontext.h"
+ #include "inputwindow.h"
+@@ -48,6 +49,8 @@
+     bool embeddedFallbackLogged_ = false;
+     int dpi_ = -1;
+ #ifdef TIPE_CLASSIC_PAINTER
++    void showFirstPopup();
++    std::unique_ptr<EventSourceTime> firstPopupTimer_;
+     std::optional<std::pair<int16_t, int16_t>> pointerRootPosition_;
+ #endif
+ };
+diff --git a/src/ui/classic/xcbinputwindow.cpp b/src/ui/classic/xcbinputwindow.cpp
+--- a/src/ui/classic/xcbinputwindow.cpp
++++ b/src/ui/classic/xcbinputwindow.cpp
+@@ -152,6 +152,14 @@
+     if (!visible()) {
+         return;
+     }
++#ifdef TIPE_CLASSIC_PAINTER
++    if (firstPopupTimer_) {
++        if (inputContext == inputContext_.get()) {
++            showFirstPopup();
++        }
++        return;
++    }
++#endif
+ 
+     const Rect &cursorRect = inputContext->cursorRect();
+     if (embeddedParent_) {
+@@ -228,11 +236,22 @@
+         recreated = true;
+     }
+     auto oldVisible = visible() && !recreated;
++#ifdef TIPE_CLASSIC_PAINTER
++    if (firstPopupTimer_) {
++        oldVisible = false;
++        if (inputContext != inputContext_.get()) {
++            firstPopupTimer_.reset();
++        }
++    }
++#endif
+     if (inputContext) {
+         updateDPI(inputContext);
+     }
+     auto [width, height] = InputWindow::update(inputContext);
+     if (!visible()) {
++#ifdef TIPE_CLASSIC_PAINTER
++        firstPopupTimer_.reset();
++#endif
+         if (oldVisible) {
+             xcb_unmap_window(ui_->connection(), wid_);
+             if (embeddedParent_) {
+@@ -358,6 +377,26 @@
+                                "Anchor uses XIM rectangle; clipped to client bounds.";
+         }
+     }
++#ifdef TIPE_CLASSIC_PAINTER
++    if (!oldVisible && tipeInputMethod_ && inputContext->frontendName() == "dbus" &&
++        !inputContext->inputPanel().clientPreedit().empty() &&
++        ui_->parent()->xcb()->call<IXCBModule::isXWayland>(ui_->displayName())) {
++        if (!firstPopupTimer_) {
++            // The client moves the caret after receiving its first preedit.
++            // Showing at the previous caret can move the popup under the
++            // pointer mid-map. Give the cursor notification time to arrive.
++            constexpr uint64_t cursorWaitUsec = 60000;
++            firstPopupTimer_ = parent_->instance()->eventLoop().addTimeEvent(
++                CLOCK_MONOTONIC, now(CLOCK_MONOTONIC) + cursorWaitUsec, 0,
++                [this](EventSourceTime *, uint64_t) {
++                    showFirstPopup();
++                    return true;
++                });
++        }
++        return;
++    }
++    firstPopupTimer_.reset();
++#endif
+     cairo_t *c = cairo_create(prerender());
+     updatePosition(inputContext);
+     if (!oldVisible) {
+@@ -367,6 +406,21 @@
+     cairo_destroy(c);
+     render();
+ }
++
++#ifdef TIPE_CLASSIC_PAINTER
++void XCBInputWindow::showFirstPopup() {
++    firstPopupTimer_.reset();
++    auto *inputContext = inputContext_.get();
++    if (!wid_ || !visible() || !inputContext || !inputContext->hasFocus()) {
++        update(nullptr);
++        return;
++    }
++
++    updatePosition(inputContext);
++    xcb_map_window(ui_->connection(), wid_);
++    repaint();
++}
++#endif
+ 
+ void XCBInputWindow::hideEmbedded() {
+     // Xwayland may retain X11 focus while a native Wayland client receives

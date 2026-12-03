@@ -25,7 +25,11 @@ fi
 patch="$root_dir/integration/fcitx5-tipe-painter.patch"
 damage_patch="$root_dir/integration/fcitx5-xim-parent-damage.patch"
 hover_patch="$root_dir/integration/fcitx5-tipe-pointer-hover.patch"
+first_popup_patch="$root_dir/integration/fcitx5-tipe-xwayland-first-popup.patch"
 # Remove the overlays before checking the context of the base patches.
+if git -C "$src_dir" apply --reverse --check "$first_popup_patch" 2>/dev/null; then
+    git -C "$src_dir" apply --reverse "$first_popup_patch"
+fi
 if git -C "$src_dir" apply --reverse --check "$hover_patch" 2>/dev/null; then
     git -C "$src_dir" apply --reverse "$hover_patch"
 fi
@@ -55,6 +59,8 @@ else
 fi
 git -C "$src_dir" apply --check "$hover_patch"
 git -C "$src_dir" apply "$hover_patch"
+git -C "$src_dir" apply --check "$first_popup_patch"
+git -C "$src_dir" apply "$first_popup_patch"
 git -C "$src_dir" submodule update --init --depth=1 third_party/yoga
 
 cmake -S "$src_dir" -B "$build_dir" \

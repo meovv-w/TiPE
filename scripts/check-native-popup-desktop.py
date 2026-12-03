@@ -119,7 +119,9 @@ def check_pointer_hover(wid, output, directory, keys, value, x11):
     keys('-M', 'ctrl', 'a', '-m', 'ctrl', '-k', 'BackSpace')
     assert not value()
 
-    keys('sdf')
+    keys('s')
+    first_bounds, first_primary = capture('00-first-key')
+    keys('df')
     bounds, primary = capture('01-keyboard')
     keys('f')
     _, longer = capture('02-add-letter')
@@ -129,7 +131,8 @@ def check_pointer_hover(wid, output, directory, keys, value, x11):
     # Aim at a later candidate in the compact strip. An absolute warp positions
     # the virtual pointer, then a relative event models a real mouse movement.
     scale = output['scale']
-    px = int((bounds[0] + .44 * (bounds[2] - bounds[0])) / scale)
+    px = int(min(left + .44 * (right - left)
+                 for left, _, right, _ in (first_bounds, bounds)) / scale)
     py = int(primary[1] / scale)
     region = (px - 12, py - 12, 25, 25)
     point(wid, px, py, region)
@@ -144,8 +147,10 @@ def check_pointer_hover(wid, output, directory, keys, value, x11):
     assert capture('06-stationary-add')[1] == longer
     keys('-k', 'BackSpace')
     assert capture('07-stationary-delete')[1] == primary
-    keys('-k', 'Escape', 'sdf')
-    assert capture('08-opens-under-pointer')[1] == primary
+    keys('-k', 'Escape', 's')
+    assert capture('08-first-key-under-pointer')[1] == first_primary
+    keys('df')
+    assert capture('09-continues-under-pointer')[1] == primary
 
     point(wid, px, py, region, click=True)
     time.sleep(.3)
