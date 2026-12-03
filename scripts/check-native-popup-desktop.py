@@ -95,7 +95,67 @@ finally:
 '''
 
 
-def run(name, out, output, results):
+def check_pointer_hover(wid, output, directory, keys, value, x11):
+    """A moving popup must not act like a moving pointer."""
+    workspaces = json.loads(subprocess.check_output(['niri', 'msg', '-j', 'workspaces']))
+    empty = next(w for w in workspaces if w['active_window_id'] is None)
+    action('move-window-to-workspace', '--window-id', str(wid), str(empty['idx']))
+    action('move-floating-window', '--id', str(wid), '-x', '180', '-y', '160')
+    time.sleep(.4)
+    # XWayland bridges can associate the candidate popup with the last
+    # hovered client. Park inside the fixture before showing its popup.
+    if x11:
+        point(wid, 220, 195, (200, 180, 60, 90))
+        time.sleep(.25)
+
+    def capture(label):
+        return popup(directory / (label + '.png'))
+
+    # Record the keyboard selection before a click can teach TiPE to prefer
+    # the clicked candidate on the next composition.
+    keys('sdf', '-k', 'space')
+    keyboard = value()
+    assert keyboard and not keyboard.isascii(), keyboard
+    keys('-M', 'ctrl', 'a', '-m', 'ctrl', '-k', 'BackSpace')
+    assert not value()
+
+    keys('sdf')
+    bounds, primary = capture('01-keyboard')
+    keys('f')
+    _, longer = capture('02-add-letter')
+    keys('-k', 'BackSpace')
+    assert capture('03-delete-letter')[1] == primary
+
+    # Aim at a later candidate in the compact strip. An absolute warp positions
+    # the virtual pointer, then a relative event models a real mouse movement.
+    scale = output['scale']
+    px = int((bounds[0] + .44 * (bounds[2] - bounds[0])) / scale)
+    py = int(primary[1] / scale)
+    region = (px - 12, py - 12, 25, 25)
+    point(wid, px, py, region)
+    time.sleep(.25)
+    if not x11:
+        assert capture('04-position-only')[1] == primary
+    point(wid, px, py, region, relative_from=(px - 8, py))
+    time.sleep(.25)
+    assert capture('05-moved')[1][0] > primary[0], 'Moving the pointer did not highlight a later candidate'
+
+    keys('f')
+    assert capture('06-stationary-add')[1] == longer
+    keys('-k', 'BackSpace')
+    assert capture('07-stationary-delete')[1] == primary
+    keys('-k', 'Escape', 'sdf')
+    assert capture('08-opens-under-pointer')[1] == primary
+
+    point(wid, px, py, region, click=True)
+    time.sleep(.3)
+    clicked = value()
+    assert clicked and not clicked.isascii() and clicked != keyboard, (clicked, keyboard)
+    print('PASS', 'XWayland' if x11 else 'Wayland',
+          'pointer hover, stationary typing, click and keyboard selection', flush=True)
+
+
+def run(name, out, output, results, pointer_hover=False):
     directory = out/name
     directory.mkdir(parents=True, exist_ok=True)
     token = str(time.monotonic_ns())
@@ -105,9 +165,13 @@ def run(name, out, output, results):
     process = None
     wid = None
     control = None
+    x11 = name == 'x11'
+    browser = name != 'foot'
+    app_class = 'tipe-native-popup-' + token
+    env = dict(os.environ, WAYLAND_DEBUG='client')
     with tempfile.TemporaryDirectory(prefix='tipe-native-popup-') as private:
         server = str(Path(private)/'reader.sock')
-        if name == 'browser':
+        if browser:
             page = directory/'input.html'
             page.write_text('''<!doctype html><meta charset=utf-8><title>TiPE owned native popup</title>
 <style>body{background:white}input{position:fixed;width:88px;height:32px;font:22px sans-serif}</style>
@@ -115,11 +179,16 @@ def run(name, out, output, results):
 for(const t of ['input','compositionstart','compositionupdate','compositionend'])
 e.addEventListener(t,x=>events.push({type:t,data:x.data,value:e.value}));</script>''')
             command = [shutil.which('chromium-browser') or 'chromium',
-                       '--user-data-dir='+str(profile), '--class=tipe-native-popup-'+token,
+                       '--user-data-dir='+str(profile), '--class='+app_class,
                        '--no-first-run', '--no-default-browser-check', '--disable-extensions',
                        '--disable-background-networking', '--remote-debugging-port=0',
-                       '--ozone-platform=wayland', '--enable-wayland-ime',
-                       '--wayland-text-input-version=3', '--app='+page.as_uri()]
+                       '--app='+page.as_uri()]
+            if x11:
+                command.extend(['--ozone-platform=x11', '--gtk-version=3'])
+                env['GTK_IM_MODULE'] = 'fcitx'
+            else:
+                command.extend(['--ozone-platform=wayland', '--enable-wayland-ime',
+                                '--wayland-text-input-version=3'])
         else:
             reader = directory/'reader.py';reader.write_text(READER)
             command = ['foot', '--app-id=tipe-native-popup-'+token,
@@ -128,12 +197,16 @@ e.addEventListener(t,x=>events.push({type:t,data:x.data,value:e.value}));</scrip
             control = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
             control.bind(str(Path(private)/'controller.sock'));control.settimeout(5)
         try:
-            process = subprocess.Popen(command, stdout=log, stderr=log, start_new_session=True,
-                                       env=dict(os.environ, WAYLAND_DEBUG='client'))
+            process = subprocess.Popen(command, stdout=log, stderr=log,
+                                       start_new_session=True, env=env)
             for _ in range(150):
                 assert process.poll() is None, 'Owned fixture exited'
-                matches = [w for w in windows() if w['pid'] == process.pid]
-                ready = (profile/'DevToolsActivePort').exists() if name == 'browser' else Path(server).exists()
+                if x11:
+                    matches = [w for w in windows()
+                               if (w['app_id'] or '').lower() == app_class]
+                else:
+                    matches = [w for w in windows() if w['pid'] == process.pid]
+                ready = (profile/'DevToolsActivePort').exists() if browser else Path(server).exists()
                 if len(matches) == 1 and ready:break
                 time.sleep(.1)
             assert len(matches) == 1 and ready, 'Owned native fixture missing'
@@ -146,15 +219,19 @@ e.addEventListener(t,x=>events.push({type:t,data:x.data,value:e.value}));</scrip
             subprocess.run(['fcitx5-remote', '-o'], check=True)
 
             def keys(*args):
-                send(process.pid, args, window_id=wid);time.sleep(.2)
+                send(None if x11 else process.pid, args, window_id=wid);time.sleep(.2)
 
             def cdp(expression):
                 return json.loads(subprocess.check_output(
                     ['node', str(ROOT/'scripts/browser-cdp.mjs'), str(profile), expression], text=True))
 
             def value():
-                return (cdp('document.querySelector("input").value') if name == 'browser'
+                return (cdp('document.querySelector("input").value') if browser
                         else json.loads((directory/'text.json').read_text()))
+
+            if pointer_hover:
+                check_pointer_hover(wid, output, directory, keys, value, x11)
+                return
 
             sizes = {}
             for corner in ['top-left', 'top-right', 'bottom-left', 'bottom-right']:
@@ -232,13 +309,23 @@ e.addEventListener(t,x=>events.push({type:t,data:x.data,value:e.value}));</scrip
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('frontends',nargs='*',choices=['browser','foot'])
+    parser.add_argument('frontends',nargs='*',choices=['browser','foot','x11'])
+    parser.add_argument('--pointer-hover', action='store_true',
+                        help='check pointer hover during Wayland and XWayland typing in Chromium')
     args=parser.parse_args()
+    if args.pointer_hover and 'foot' in args.frontends:
+        parser.error('--pointer-hover requires a browser frontend')
+    if not args.pointer_hover and 'x11' in args.frontends:
+        parser.error('x11 requires --pointer-hover')
     outputs=json.loads(subprocess.check_output(['niri','msg','-j','outputs']))
     active=[o['logical'] for o in outputs.values() if o.get('logical')]
     assert len(active)==1 and active[0]['x']==active[0]['y']==0, 'Live fixture requires a single output at origin'
     out=ROOT/'build/native-popup-regression';out.mkdir(parents=True,exist_ok=True)
     results=[]
+    if args.pointer_hover:
+        for name in args.frontends or ['browser', 'x11']:
+            run(name, out / 'pointer-hover', active[0], results, pointer_hover=True)
+        return
     for name in args.frontends or ['browser','foot']:run(name,out,active[0],results)
     print('PASS native popup corner cases:',len(results))
 

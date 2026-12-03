@@ -1,0 +1,279 @@
+diff --git a/src/ui/classic/CMakeLists.txt b/src/ui/classic/CMakeLists.txt
+--- a/src/ui/classic/CMakeLists.txt
++++ b/src/ui/classic/CMakeLists.txt
+@@ -62,6 +62,12 @@
+     target_link_libraries(TipeClassicPainter PUBLIC PkgConfig::Pango PkgConfig::Cairo)
+     set_target_properties(TipeClassicPainter PROPERTIES POSITION_INDEPENDENT_CODE ON)
+     target_link_libraries(classicui TipeClassicPainter)
++    if (WAYLAND_FOUND)
++        ecm_add_wayland_client_protocol(classicui PRIVATE_CODE
++            PROTOCOL "${WAYLAND_PROTOCOLS_PKGDATADIR}/unstable/relative-pointer/relative-pointer-unstable-v1.xml"
++            BASENAME relative-pointer-unstable-v1)
++        target_include_directories(classicui PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
++    endif()
+ endif()
+ 
+ install(TARGETS classicui DESTINATION "${FCITX_INSTALL_ADDONDIR}")
+diff --git a/src/ui/classic/waylandinputwindow.cpp b/src/ui/classic/waylandinputwindow.cpp
+--- a/src/ui/classic/waylandinputwindow.cpp
++++ b/src/ui/classic/waylandinputwindow.cpp
+@@ -52,7 +52,14 @@
+             click(x, y);
+         }
+     });
+-    window_->hover().connect([this](int x, int y) {
++    window_->hover().connect([this](int x, int y, bool moved) {
++#ifdef TIPE_CLASSIC_PAINTER
++        if (tipeInputMethod_ != moved) {
++            return;
++        }
++#else
++        (void)moved;
++#endif
+         if (hover(x, y)) {
+             repaint();
+         }
+diff --git a/src/ui/classic/waylandwindow.h b/src/ui/classic/waylandwindow.h
+--- a/src/ui/classic/waylandwindow.h
++++ b/src/ui/classic/waylandwindow.h
+@@ -67,7 +67,7 @@
+     std::unique_ptr<wayland::WlSurface> surface_;
+     fcitx::ScopedConnection enterConn_;
+     Signal<void()> repaint_;
+-    Signal<void(int, int)> hover_;
++    Signal<void(int, int, bool)> hover_;
+     Signal<void(int, int, uint32_t, uint32_t)> click_;
+     Signal<void(int, int, uint32_t, wl_fixed_t)> axis_;
+     Signal<void()> leave_;
+diff --git a/src/ui/classic/waylandpointer.h b/src/ui/classic/waylandpointer.h
+--- a/src/ui/classic/waylandpointer.h
++++ b/src/ui/classic/waylandpointer.h
+@@ -16,6 +16,9 @@
+ #include "wl_pointer.h"
+ #include "wl_seat.h"
+ #include "wl_touch.h"
++#ifdef TIPE_CLASSIC_PAINTER
++struct zwp_relative_pointer_v1;
++#endif
+ 
+ namespace fcitx::classicui {
+ 
+@@ -40,11 +43,21 @@
+ private:
+     void initPointer();
+     void initTouch();
++#ifdef TIPE_CLASSIC_PAINTER
++    void initRelativePointer();
++    static void destroyRelativePointer(zwp_relative_pointer_v1 *);
++#endif
+     WaylandUI *ui_;
+     wayland::Display *display_;
+     std::unique_ptr<wayland::WlPointer> pointer_;
+     TrackableObjectReference<WaylandWindow> pointerFocus_;
+     int pointerFocusX_ = 0, pointerFocusY_ = 0;
++#ifdef TIPE_CLASSIC_PAINTER
++    UniqueCPtr<zwp_relative_pointer_v1, destroyRelativePointer> relativePointer_;
++    ScopedConnection relativePointerGlobalConn_;
++    bool relativeMotion_ = false;
++    bool pointerPositionChanged_ = false;
++#endif
+     std::unique_ptr<wayland::WlTouch> touch_;
+     TrackableObjectReference<WaylandWindow> touchFocus_;
+     int touchFocusX_ = 0, touchFocusY_ = 0;
+diff --git a/src/ui/classic/waylandpointer.cpp b/src/ui/classic/waylandpointer.cpp
+--- a/src/ui/classic/waylandpointer.cpp
++++ b/src/ui/classic/waylandpointer.cpp
+@@ -11,16 +11,47 @@
+ #include "waylandwindow.h"
+ #include "wl_seat.h"
+ #include "wl_surface.h"
++#ifdef TIPE_CLASSIC_PAINTER
++#include "wayland-relative-pointer-unstable-v1-client-protocol.h"
++#endif
+ 
+ namespace fcitx::classicui {
+ 
++#ifdef TIPE_CLASSIC_PAINTER
++namespace {
++struct RelativePointerManager {
++    static constexpr auto interface = "zwp_relative_pointer_manager_v1";
++    static constexpr auto wlInterface = &zwp_relative_pointer_manager_v1_interface;
++    static constexpr uint32_t version = 1;
++    using wlType = zwp_relative_pointer_manager_v1;
++
++    explicit RelativePointerManager(wlType *manager) : proxy(manager) {}
++
++    UniqueCPtr<wlType, zwp_relative_pointer_manager_v1_destroy> proxy;
++};
++} // namespace
++#endif
++
+ WaylandPointer::WaylandPointer(WaylandUI *ui, wayland::WlSeat *seat)
+     : ui_(ui), display_(ui_->display()) {
++#ifdef TIPE_CLASSIC_PAINTER
++    relativePointerGlobalConn_ = display_->globalCreated().connect(
++        [this](const std::string &name, const std::shared_ptr<void> &) {
++            if (name == RelativePointerManager::interface) {
++                initRelativePointer();
++            }
++        });
++    display_->requestGlobals<RelativePointerManager>();
++#endif
+     capConn_ = seat->capabilities().connect([this, seat](uint32_t caps) {
+         if ((caps & WL_SEAT_CAPABILITY_POINTER) && !pointer_) {
+             pointer_.reset(seat->getPointer());
+             initPointer();
+         } else if (!(caps & WL_SEAT_CAPABILITY_POINTER) && pointer_) {
++#ifdef TIPE_CLASSIC_PAINTER
++            relativePointer_.reset();
++            relativeMotion_ = pointerPositionChanged_ = false;
++#endif
+             pointer_.reset();
+         }
+ 
+@@ -46,7 +77,10 @@
+         pointerFocus_ = window->watch();
+         pointerFocusX_ = wl_fixed_to_int(sx);
+         pointerFocusY_ = wl_fixed_to_int(sy);
+-        window->hover()(pointerFocusX_, pointerFocusY_);
++#ifdef TIPE_CLASSIC_PAINTER
++        pointerPositionChanged_ = true;
++#endif
++        window->hover()(pointerFocusX_, pointerFocusY_, false);
+     });
+     pointer_->leave().connect([this](uint32_t, wayland::WlSurface *surface) {
+         if (auto *window = pointerFocus_.get()) {
+@@ -58,11 +92,28 @@
+     });
+     pointer_->motion().connect([this](uint32_t, wl_fixed_t sx, wl_fixed_t sy) {
+         if (auto *window = pointerFocus_.get()) {
+-            pointerFocusX_ = wl_fixed_to_int(sx);
+-            pointerFocusY_ = wl_fixed_to_int(sy);
+-            window->hover()(pointerFocusX_, pointerFocusY_);
++            const int x = wl_fixed_to_int(sx);
++            const int y = wl_fixed_to_int(sy);
++#ifdef TIPE_CLASSIC_PAINTER
++            pointerPositionChanged_ |= x != pointerFocusX_ || y != pointerFocusY_;
++#endif
++            pointerFocusX_ = x;
++            pointerFocusY_ = y;
++            window->hover()(x, y, false);
+         }
+     });
++#ifdef TIPE_CLASSIC_PAINTER
++    initRelativePointer();
++    pointer_->frame().connect([this]() {
++        // Popup reflow can send enter/motion with new surface-local coordinates.
++        // Pair the position with relative device motion in the same frame.
++        const bool moved = pointerPositionChanged_ && relativeMotion_;
++        relativeMotion_ = pointerPositionChanged_ = false;
++        if (auto *window = pointerFocus_.get(); moved && window) {
++            window->hover()(pointerFocusX_, pointerFocusY_, true);
++        }
++    });
++#endif
+     pointer_->button().connect(
+         [this](uint32_t, uint32_t, uint32_t button, uint32_t state) {
+             if (auto *window = pointerFocus_.get()) {
+@@ -75,6 +126,33 @@
+         }
+     });
+ }
++
++#ifdef TIPE_CLASSIC_PAINTER
++void WaylandPointer::destroyRelativePointer(zwp_relative_pointer_v1 *pointer) {
++    zwp_relative_pointer_v1_destroy(pointer);
++}
++
++void WaylandPointer::initRelativePointer() {
++    if (relativePointer_ || !pointer_ ||
++        pointer_->actualVersion() < WL_POINTER_FRAME_SINCE_VERSION) {
++        return;
++    }
++    auto manager = display_->getGlobal<RelativePointerManager>();
++    if (!manager) {
++        return;
++    }
++    relativePointer_.reset(zwp_relative_pointer_manager_v1_get_relative_pointer(
++        manager->proxy.get(), rawPointer(pointer_.get())));
++    static constexpr zwp_relative_pointer_v1_listener listener{
++        [](void *data, zwp_relative_pointer_v1 *, uint32_t, uint32_t,
++           wl_fixed_t dx, wl_fixed_t dy, wl_fixed_t, wl_fixed_t) {
++            auto &self = *static_cast<WaylandPointer *>(data);
++            self.relativeMotion_ |= dx != 0 || dy != 0;
++        },
++    };
++    zwp_relative_pointer_v1_add_listener(relativePointer_.get(), &listener, this);
++}
++#endif
+ 
+ void WaylandPointer::initTouch() {
+     touch_->down().connect([this](uint32_t, uint32_t,
+diff --git a/src/ui/classic/xcbinputwindow.h b/src/ui/classic/xcbinputwindow.h
+--- a/src/ui/classic/xcbinputwindow.h
++++ b/src/ui/classic/xcbinputwindow.h
+@@ -6,6 +6,9 @@
+  */
+ #ifndef _FCITX_UI_CLASSIC_XCBINPUTWINDOW_H_
+ #define _FCITX_UI_CLASSIC_XCBINPUTWINDOW_H_
++
++#include <optional>
++#include <utility>
+ 
+ #include <xcb/xcb.h>
+ #include <xcb/xproto.h>
+@@ -44,6 +47,9 @@
+     xcb_window_t embeddedParent_ = XCB_WINDOW_NONE;
+     bool embeddedFallbackLogged_ = false;
+     int dpi_ = -1;
++#ifdef TIPE_CLASSIC_PAINTER
++    std::optional<std::pair<int16_t, int16_t>> pointerRootPosition_;
++#endif
+ };
+ 
+ } // namespace fcitx::classicui
+diff --git a/src/ui/classic/xcbinputwindow.cpp b/src/ui/classic/xcbinputwindow.cpp
+--- a/src/ui/classic/xcbinputwindow.cpp
++++ b/src/ui/classic/xcbinputwindow.cpp
+@@ -55,7 +55,8 @@
+         ui_->connection(), wid_,
+         XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_BUTTON_RELEASE |
+             XCB_EVENT_MASK_POINTER_MOTION | XCB_EVENT_MASK_EXPOSURE |
+-            XCB_EVENT_MASK_LEAVE_WINDOW | XCB_EVENT_MASK_STRUCTURE_NOTIFY);
++            XCB_EVENT_MASK_ENTER_WINDOW | XCB_EVENT_MASK_LEAVE_WINDOW |
++            XCB_EVENT_MASK_STRUCTURE_NOTIFY);
+ }
+ 
+ const Rect *XCBInputWindow::getClosestScreen(const Rect &cursorRect) const {
+@@ -423,9 +424,31 @@
+         }
+         return true;
+     }
++#ifdef TIPE_CLASSIC_PAINTER
++    case XCB_ENTER_NOTIFY: {
++        auto *enter = reinterpret_cast<xcb_enter_notify_event_t *>(event);
++        if (enter->event == wid_ && tipeInputMethod_) {
++            // Moving or mapping the popup can generate enter and motion at
++            // the same root position. Establish a baseline on entry.
++            pointerRootPosition_ = std::pair{enter->root_x, enter->root_y};
++            return true;
++        }
++        break;
++    }
++#endif
+     case XCB_MOTION_NOTIFY: {
+         auto *motion = reinterpret_cast<xcb_motion_notify_event_t *>(event);
+         if (motion->event == wid_) {
++#ifdef TIPE_CLASSIC_PAINTER
++            if (tipeInputMethod_) {
++                const auto position = std::pair{motion->root_x, motion->root_y};
++                const bool moved = pointerRootPosition_ != position;
++                pointerRootPosition_ = position;
++                if (!moved) {
++                    return true;
++                }
++            }
++#endif
+             if (hover(motion->event_x, motion->event_y)) {
+                 repaint();
+             }

@@ -38,7 +38,15 @@ TIPE_CLASSICUI_SO=/实际构建目录/bin/libclassicui.so ./scripts/install-user
 core 继续用 `TIPE_CLASSIC_GRID=1` 发送展开模式的 Vertical layout hint。
 绘制分支本身由当前输入法唯一名选择，不会让别的输入法变成 TiPE 样式。
 XCB 沿用 Fcitx 检测到的显示器 DPI；Wayland 沿用原 popup 的 buffer scale。
-鼠标 hover/click 使用相应缩放后的同一单元格，原有候选选择和滚轮翻页保留。
+TiPE 悬停高亮跟随主动移动的鼠标。原生 Wayland 使用相对移动事件，X11/XWayland
+比较指针的根窗口坐标。候选窗跟随插入点移动时，静止的鼠标保留键盘高亮。
+鼠标可点击当前单元格选词，也可用滚轮翻页。
+
+在 Niri 的独立 Chromium 窗口验证两条路径：
+
+```sh
+python3 scripts/check-native-popup-desktop.py --pointer-hover
+```
 
 不支持 EWMH popup 归属的 Xwayland 桥接下，TiPE 的 XIM 候选使用客户窗口内的
 子窗口回退。收到原生 Wayland 输入上下文的焦点事件时，会立即隐藏该回退窗口；

@@ -24,6 +24,11 @@ if [[ "$(git -C "$src_dir" rev-parse HEAD)" != "$commit" ]]; then
 fi
 patch="$root_dir/integration/fcitx5-tipe-painter.patch"
 damage_patch="$root_dir/integration/fcitx5-xim-parent-damage.patch"
+hover_patch="$root_dir/integration/fcitx5-tipe-pointer-hover.patch"
+# Remove the overlays before checking the context of the base patches.
+if git -C "$src_dir" apply --reverse --check "$hover_patch" 2>/dev/null; then
+    git -C "$src_dir" apply --reverse "$hover_patch"
+fi
 # The parent-damage overlay touches the painter patch's context. Temporarily
 # remove only this exact, known overlay when checking/reapplying its base.
 if git -C "$src_dir" apply --reverse --check "$damage_patch" 2>/dev/null; then
@@ -48,6 +53,8 @@ else
     git -C "$src_dir" apply --check "$damage_patch"
     git -C "$src_dir" apply "$damage_patch"
 fi
+git -C "$src_dir" apply --check "$hover_patch"
+git -C "$src_dir" apply "$hover_patch"
 git -C "$src_dir" submodule update --init --depth=1 third_party/yoga
 
 cmake -S "$src_dir" -B "$build_dir" \

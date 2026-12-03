@@ -16,7 +16,7 @@ def prepare_pointer():
         subprocess.run(['cc', '-O2', '-I'+str(build), str(source), str(build/'protocol.c'), '-o', str(binary), *flags], check=True)
     return binary
 
-def point(window_id, x, y, region, click=False):
+def point(window_id, x, y, region, click=False, relative_from=None):
     """Coordinates and region are logical output pixels, from fixture geometry.
 
     This test helper is never used to position the product's candidate popup.
@@ -27,8 +27,10 @@ def point(window_id, x, y, region, click=False):
     if focused is None or focused['id'] != window_id:
         raise RuntimeError('Owned fixture lost focus; abort pointer injection')
     left, top, width, height = region
-    if not (left <= x < left + width and top <= y < top + height):
-        raise RuntimeError('Pointer target outside allowed fixture region')
+    points = [(x, y)] if relative_from is None else [relative_from, (x, y)]
+    if any(not (left <= px < left + width and top <= py < top + height)
+           for px, py in points):
+        raise RuntimeError('Pointer path outside allowed fixture region')
     outputs = json.loads(subprocess.check_output(['niri', 'msg', '-j', 'outputs']))
     active = [o['logical'] for o in outputs.values() if o.get('logical')]
     if len(active) != 1 or active[0]['x'] or active[0]['y']:
@@ -39,5 +41,8 @@ def point(window_id, x, y, region, click=False):
     windows = json.loads(subprocess.check_output(['niri', 'msg', '-j', 'windows']))
     if not any(w['id'] == window_id and w['is_focused'] for w in windows):
         raise RuntimeError('Owned fixture lost focus while preparing pointer')
-    subprocess.run([str(binary), str(int(x)), str(int(y)), str(output['width']),
-                    str(output['height']), 'click' if click else 'move'], check=True, timeout=5)
+    command = [str(binary), str(int(x)), str(int(y)), str(output['width']),
+               str(output['height']), 'click' if click else 'move']
+    if relative_from is not None:
+        command.extend(str(int(coordinate)) for coordinate in relative_from)
+    subprocess.run(command, check=True, timeout=5)
