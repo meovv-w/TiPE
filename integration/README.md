@@ -65,6 +65,29 @@ python3 scripts/check-native-popup-desktop.py --pointer-hover
 分支保留 application-owned popup 和 `ClientSideInputPanel` 协议，不使用
 强制清除 capability 的方式切换绘制路径。
 
+## 微信 Linux 客户端
+
+在 Niri 上，微信 4.1.29 的 Wayland 客户端会自行绘制 Fcitx 候选窗，所以即使
+`fcitx5-remote -n` 返回 `tipe`，候选窗也可能和 TiPE 的样式不同。安装 TiPE 的
+classicui 后，可以让微信通过 XWayland 使用 TiPE 的候选窗。
+
+从托盘彻底退出微信，再用以下命令启动并验证。
+
+```sh
+env GTK_IM_MODULE=xim QT_QPA_PLATFORM=xcb QT_IM_MODULE=fcitx /usr/bin/wechat
+```
+
+如需让应用菜单也使用这个设置，编辑 `~/.local/share/applications/wechat.desktop`。
+如果该文件还不存在，先创建 `~/.local/share/applications` 并复制
+`/usr/share/applications/wechat.desktop` 到该目录。把启动项的 `Exec=` 行改为
+下面的内容，保留其他字段。
+
+```ini
+Exec=env GTK_IM_MODULE=xim QT_QPA_PLATFORM=xcb QT_IM_MODULE=fcitx /usr/bin/wechat %U
+```
+
+验证时，在微信搜索框输入 `wanqu`，候选窗应显示 TiPE 样式，选词后中文应进入搜索框。
+
 ## XIM 父窗口移动后的重绘
 
 `fcitx5-xim-parent-damage.patch`接在共享绘制器补丁之后，由
