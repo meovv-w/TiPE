@@ -36,10 +36,9 @@ key 文件权限、预取消、读取超时及响应上限。输入热路径不�
 可选的 `CloudWorker` 已接入 `Learner`。只有同时设置
 `TIPE_CLOUD_ENABLED=1`、`TIPE_CLOUD_CONSENT=1` 和
 `TIPE_CLOUD_ENDPOINT=https://...` 才会创建可发送的后台队列；API key 和 CA
-路径分别由 `TIPE_CLOUD_API_KEY`、`TIPE_CLOUD_CA` 提供。队列最多保留 64 条
+路径分别由 `TIPE_CLOUD_API_KEY`、`TIPE_CLOUD_CA` 提供。也可运行 `tipe cloud-key-file /path/to/key` 保存密钥文件位置。队列最多保留 64 条
 去重后的语义事件，成功请求间隔至少 5 秒，失败最多指数退避重试 3 次。暂停、
-关闭学习、清空和回滚都会取消待发送任务，状态写入 `cloud.state` 并由控制中心
-显示。默认环境没有这些变量，因此仍完全关闭。
+关闭学习、清空和回滚都会取消待发送任务，状态写入 `cloud.state`，可用 `tipe status` 读取。默认环境没有这些变量，因此仍完全关闭。
 
 Worker 对 2xx 响应继续执行严格的候选响应校验：响应只能是带有
 `candidates` 数组的 JSON 对象（也可使用 `{}` 表示仅确认），候选项固定为

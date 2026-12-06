@@ -179,7 +179,7 @@ class OwnedFiles:
         self.pending.unlink()
         self.collect_backups()
 
-    def install(self, entries, adopt_equal=()):
+    def install(self, entries, adopt_equal=(), retire=()):
         """entries: (absolute target, bytes, mode); preserve preexisting files."""
         before = self.read()
         rows = {row["path"]: dict(row) for row in before["files"]}
@@ -202,6 +202,20 @@ class OwnedFiles:
             row["sha256"] = digest(data)
             rows[key] = row
             operations.append((path, data, mode))
+        for target in retire:
+            path = self.target(str(target))
+            row = rows.get(str(path))
+            if row is None:
+                continue
+            actual = digest(path.read_bytes()) if path.exists() else None
+            if actual not in (None, row["sha256"]):
+                print(f"保留已被修改的旧安装文件：{path}")
+                continue
+            original = self.blob(row["backup"]).read_bytes() if row.get("backup") else None
+            if original is not None and digest(original) != row["backup_sha256"]:
+                raise RuntimeError(f"安装备份校验失败：{path}")
+            operations.append((path, original, row.get("backup_mode") or 0o644))
+            del rows[str(path)]
         after = dict(version=1, files=list(rows.values()))
         self.transaction(before, after, operations)
 

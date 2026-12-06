@@ -48,14 +48,15 @@ int main() {
       std::ofstream f(dir + "/models.current", std::ios::trunc);
       f << "#tipe-model-v1\tcloud\t1\tsecret\n";
     }
-    assert(!reloaded.refresh());
+    assert(reloaded.refresh());
     assert(reloaded.selected() == ModelBackend::TiP);
+    assert(reloaded.configured() == ModelBackend::Cloud);
     assert(!reloaded.cloud_enabled());
     assert(reloaded.cloud_api_key_path() == "secret");
     std::ifstream recovered(dir + "/models.current");
     std::string line;
     assert(std::getline(recovered, line));
-    assert(line.rfind("#tipe-model-v1\ttip\t0\tsecret", 0) == 0);
+    assert(line == "#tipe-model-v1\tcloud\t1\tsecret");
   }
   {
     // Learner exposes the same settings object used by the control center.

@@ -2,6 +2,7 @@
 #include <memory>
 #include "tipe/learning.hpp"
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 #include <utility>
@@ -69,7 +70,16 @@ class Engine {
   // physical key-up event.  key("Shift") remains the public convenience
   // operation and records the corresponding key-down event itself.
   View modeSwitch();
-  View select(size_t index); View commit(); View reset();
+  // Decode a short, explicitly requested conversion independently of live
+  // composition. An empty optional means the original text should stay put.
+  static constexpr size_t kConversionLimit = 128;
+  struct PinyinConversion {
+    std::string text;
+    bool needs_confirmation{};
+  };
+  std::optional<PinyinConversion> analyzePinyin(std::string_view text) const;
+  std::optional<std::string> convertPinyin(std::string_view text) const;
+  View select(size_t index); View commit(); View reset(bool keep_mode = false);
   // Finalize exactly the remaining spelling without selecting a Chinese
   // candidate. Enter and an explicit switch to another input method use
   // this path; already selected Chinese chunks have already reached the

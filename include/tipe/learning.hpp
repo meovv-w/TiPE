@@ -184,9 +184,7 @@ struct PersonalPrefix { PersonalEntry entry; size_t consumed; };
 struct LearningModel { LocalLanguageModel language_model; uint64_t version{}; std::vector<PersonalEntry> entries; std::unordered_map<std::string, int> text_preferences; std::unordered_map<std::string, std::vector<size_t>> exact_index; std::unordered_map<std::string, correction::RuleStore> corrections; };
 // Optional domain lexicon, separate from the learned character model.
 struct LocalSmallCandidate { std::string pinyin, text, context; int score{}; };
-// A coherent read of the durable state.current snapshot.  The control center
-// uses this instead of sampling each counter through separate filesystem
-// reads, which could otherwise mix generations during a publication.
+// A coherent read of the durable state.current snapshot.
 struct LearningStatus {
   uint64_t ack{}, clear_ack{}, rollback_ack{}, disable_ack{}, version{};
   size_t observed{}, learned{};
@@ -199,6 +197,10 @@ class ModelSettings {
  public:
   explicit ModelSettings(std::string dir = {});
   bool refresh(); ModelBackend selected() const; bool select(ModelBackend);
+  // A separate CLI process may not inherit the daemon's cloud environment.
+  // Persist the choice independently of whether this process can use it.
+  ModelBackend configured() const;
+  bool configure(ModelBackend);
   std::vector<ModelBackendInfo> backends() const; bool cloud_enabled() const;
   bool set_cloud_api_key_path(std::string); std::string cloud_api_key_path() const;
   std::string path() const; std::string local_small_path() const;
@@ -210,6 +212,7 @@ class ModelSettings {
   ModelSettings(std::string dir, Staging) : dir_(std::move(dir)) {}
   bool available(ModelBackend) const; static const char* id(ModelBackend);
   static std::optional<ModelBackend> parse_id(const std::string&);
+  ModelBackend effective_locked() const;
   bool load_locked(); bool load_local_small_locked(); bool write_locked() const;
   std::string dir_; mutable std::mutex mu_; uint64_t revision_{};
   ModelBackend selected_{ModelBackend::TiP}; bool cloud_enabled_{};

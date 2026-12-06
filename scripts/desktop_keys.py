@@ -7,7 +7,7 @@ physical input path. Never reads keyboard event contents.
 import json, os, pathlib, struct, subprocess, time
 special={'Escape':1,'Return':28,'space':57,'BackSpace':14,'Delete':111,
  'Home':102,'End':107,'Left':105,'Right':106,'Up':103,'Down':108,
- 'Tab':15,'Shift_L':42,'Page_Up':104,'Page_Down':109,'ctrl':29,'shift':42}
+ 'Tab':15,'Shift_L':42,'Shift_R':54,'Page_Up':104,'Page_Down':109,'ctrl':29,'shift':42}
 letters=dict(zip('qwertyuiop',range(16,26)))
 letters.update(zip('asdfghjkl',range(30,39)))
 letters.update(zip('zxcvbnm',range(44,51)))

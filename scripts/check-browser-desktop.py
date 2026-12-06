@@ -11,9 +11,11 @@ page=out/'input.html'
 page.write_text('''<!doctype html><meta charset=utf-8><title>TiPE browser regression</title>
 <style>body{font:20px sans-serif;padding:24px}textarea{font:24px sans-serif;width:90%;height:220px}</style>
 <h1>TiPE 浏览器输入回归</h1><textarea autofocus></textarea>
-<script>window.events=[];const e=document.querySelector('textarea');
+<script>window.events=[];window.shiftEdges=[];const e=document.querySelector('textarea');
 for(const t of ['input','compositionstart','compositionupdate','compositionend'])
-e.addEventListener(t,x=>events.push({type:t,data:x.data,value:e.value}));</script>''')
+e.addEventListener(t,x=>events.push({type:t,data:x.data,value:e.value}));
+for(const t of ['keydown','keyup'])
+e.addEventListener(t,x=>{if(x.key==='Shift')shiftEdges.push(t)});</script>''')
 def windows():return json.loads(subprocess.check_output(['niri','msg','-j','windows']))
 original=next((w['id'] for w in windows() if w['is_focused']),None)
 env=dict(os.environ,GTK_IM_MODULE='fcitx',XMODIFIERS='@im=fcitx')
@@ -58,8 +60,26 @@ try:
  keys('-k','Down');subprocess.run(['grim',str(out/'expanded.png')],check=True)
  keys('-k','Return');check('Enter keeps original spelling','nihao')
  clear();keys('-d','100','nihao');keys('-k','space');check('Space commits Chinese','你好')
- clear();keys('-d','100','nihao');keys('-k','Shift_L');keys('-k','Shift_L')
- keys('-k','space');check('Mode tap roundtrip preserves composition','你好')
+ for shift in ('Shift_L', 'Shift_R'):
+  clear();cdp('shiftEdges=[];true');keys('-k',shift,'-d','25','nihao')
+  check(shift+' commits English directly','nihao')
+  assert cdp('shiftEdges') == ['keydown','keyup'], (shift, cdp('shiftEdges'))
+  keys('-k',shift,'-d','75','nihao','-k','space')
+  check(shift+' returns to Chinese','nihao你好')
+ clear();keys('-d','100','nihao');keys('-k','Shift_L')
+ check('Switching to English keeps the spelling as plain text','nihao')
+ assert any(event['type'] == 'compositionend' for event in cdp('events'))
+ keys('-k','Shift_L')
+ keys('-d','65','shijie','-k','space')
+ check('Switching back starts a fresh Chinese composition','nihao世界')
+ clear();keys('-d','80','ni');keys('-k','Shift_L');keys('-d','30','github')
+ check('English continues after the committed spelling','nigithub')
+ keys('-M','ctrl','a','-m','ctrl');keys('-d','40','hello')
+ check('English typing replaces the selected text','hello')
+ keys('-k','Shift_L')
+ keys('-d','70','ni')
+ keys('-M','ctrl','a','-m','ctrl');keys('-d','65','shijie','-k','space')
+ check('Select All clears the old preedit before replacing text','世界')
  clear();keys('-d','100','github');keys('-k','space');check('English literal','github')
  clear();keys('-d','100','nihao');keys('-k','Home');keys('-k','Delete');keys('-k','Return')
  check('Preedit caret editing','ihao')

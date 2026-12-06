@@ -131,11 +131,11 @@ int main() {
   // Some frontends report only the chord, without a separate Shift press.
   key_accepted("Shift+a", false, false);
   raw_key("Shift_L", false, false);
-  raw_key("Shift_L", true, true);
+  raw_key("Shift_L", true, false);
   key_accepted("Control+BackSpace", false, false);
   // Return to Chinese mode before checking an empty preedit.
   raw_key("Shift_L", false, false);
-  raw_key("Shift_L", true, true);
+  raw_key("Shift_L", true, false);
   key_accepted("BackSpace", false, false);
   key("n");
   if (ic->inputPanel().preedit().cursor() != 1) return 17;
@@ -178,42 +178,81 @@ int main() {
   key_accepted("BackSpace", true, false);
   key_accepted("BackSpace", false, false);
 
-  // Switching TiPE's submode with a Shift tap must keep an unfinished
-  // Chinese spelling visible while English mode is active.  Losing this
-  // preedit makes the user's pinyin appear to vanish; switching back should
-  // restore the same spelling and cursor.
+  // Switching to English commits the spelling as plain text immediately.
   ic->setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit,
                                          CapabilityFlag::SurroundingText});
   key("n");
   key("i");
   key("Home");
   key("Right");
+  frontend->call<ITestFrontend::pushCommitExpectation>("ni");
   raw_key("Shift_L", false, false);
-  raw_key("Shift_L", true, true);
+  raw_key("Shift_L", true, false);
   if (!ic->inputPanel().preedit().toString().empty() ||
-      ic->inputPanel().clientPreedit().toString() != "ni" ||
-      ic->inputPanel().clientPreedit().cursor() != 1 ||
+      !ic->inputPanel().clientPreedit().toString().empty() ||
       ic->inputPanel().candidateList()) return 26;
   raw_key("Shift_L", false, false);
-  raw_key("Shift_L", true, true);
-  if (ic->inputPanel().clientPreedit().toString() != "ni" ||
-      ic->inputPanel().clientPreedit().cursor() != 1) return 27;
-  key("Escape");
+  raw_key("Shift_L", true, false);
+  if (!ic->inputPanel().clientPreedit().toString().empty()) return 27;
 
-  // A frontend without inline preedit still needs a visible text fallback
-  // when Chinese candidates are hidden in English mode.
+  // Frontends without inline preedit commit the panel spelling too.
   ic->setCapabilityFlags(CapabilityFlags{CapabilityFlag::SurroundingText});
   key("n");
+  frontend->call<ITestFrontend::pushCommitExpectation>("n");
   raw_key("Shift_L", false, false);
-  raw_key("Shift_L", true, true);
-  if (ic->inputPanel().preedit().toString() != "n" ||
+  raw_key("Shift_L", true, false);
+  if (!ic->inputPanel().preedit().toString().empty() ||
       !ic->inputPanel().clientPreedit().toString().empty() ||
       ic->inputPanel().candidateList()) return 29;
   raw_key("Shift_L", false, false);
-  raw_key("Shift_L", true, true);
-  key("Escape");
+  raw_key("Shift_L", true, false);
+  if (!ic->inputPanel().preedit().toString().empty()) return 30;
   ic->setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit,
                                          CapabilityFlag::SurroundingText});
+  key("n");
+  key_accepted("Control+a", false, false);
+  if (!ic->inputPanel().clientPreedit().toString().empty() ||
+      !ic->inputPanel().preedit().toString().empty() ||
+      ic->inputPanel().candidateList()) return 31;
+
+  // English belongs to the host from the first key. Alt+Enter may replace
+  // a fresh, verified pinyin phrase once and restore the exact Latin text.
+  raw_key("Shift_L", false, false);
+  raw_key("Shift_L", true, false);
+  ic->surroundingText().setText("", 0, 0);
+  key_accepted("g", false, false);
+  key_accepted("i", false, false);
+  key_accepted("t", false, false);
+  key_accepted("space", false, false);
+  key_accepted("s", false, false);
+  key_accepted("Return", false, false);
+  key_accepted("BackSpace", false, false);
+  assert(ic->inputPanel().clientPreedit().toString().empty());
+  assert(!ic->inputPanel().candidateList());
+
+#ifdef TIPE_HAS_LIBIME
+  const std::string mixed = "wo jin tian review PR";
+  const auto type_mixed = [&] {
+    ic->surroundingText().setText("前", 1, 1);
+    for (const char letter : mixed) {
+      const Key typed(letter == ' ' ? "space" : std::string(1, letter));
+      assert(!frontend->call<ITestFrontend::sendKeyEvent>(uuid, typed, false));
+    }
+  };
+  type_mixed();
+  ic->surroundingText().setText("前" + mixed, mixed.size(), mixed.size());
+  key_accepted("Alt+Return", false, false);
+  type_mixed();
+  ic->surroundingText().setText("前" + mixed, mixed.size() + 1, mixed.size() + 1);
+  frontend->call<ITestFrontend::pushCommitExpectation>("我今天 review PR");
+  key_accepted("Alt+Return", true, true);
+  ic->surroundingText().setText("前我今天 review PR", 14, 14);
+  frontend->call<ITestFrontend::pushCommitExpectation>(mixed);
+  key_accepted("Alt+Return", true, true);
+#endif
+  assert(ic->inputPanel().clientPreedit().toString().empty());
+  raw_key("Shift_L", false, false);
+  raw_key("Shift_L", true, false);
 
   // Enter commits the original spelling while Space selects the highlighted
   // Chinese candidate; both are consumed exactly once by TiPE.

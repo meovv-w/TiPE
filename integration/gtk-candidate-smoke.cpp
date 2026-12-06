@@ -32,6 +32,7 @@ extern "C" void __wrap_fcitx_g_client_select_candidate(FcitxGClient *, int index
 }
 
 int main() {
+    setenv("TIPE_CANDIDATE_THEME", "dark", 1);
     auto *watcher = fcitx_g_watcher_new(); // Intentionally never watch a bus.
     auto *client = fcitx_g_client_new_with_watcher(watcher);
     fcitx::gtk::ClassicUIConfig config;
@@ -83,9 +84,9 @@ int main() {
     auto *pixels = reinterpret_cast<unsigned *>(cairo_image_surface_get_data(surface));
     const int stride = cairo_image_surface_get_stride(surface) / 4;
     const auto selected = window.frame().layout.cells.at(1).rect;
-    const unsigned pixel = pixels[(selected.y + 2) * stride + selected.x + selected.width / 2];
-    require((pixel & 0x00ffffffu) == 0x000a84ffu,
-            "GTK paint used the theme fallback instead of shared TiPE blue selection");
+    const unsigned pixel = pixels[(selected.y + 3) * stride + selected.x + selected.width / 2];
+    require(pixel == 0xff353535u,
+            "GTK paint did not use the shared TiPE dark selection");
     cairo_destroy(cr);
     cairo_surface_destroy(surface);
     signal(2, empty, -1);

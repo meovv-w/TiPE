@@ -54,10 +54,7 @@ bool sendKey(AddonInstance *frontend, const ICUUID &uuid,
         uuid, key, false);
     const bool release = frontend->call<ITestFrontend::sendKeyEvent>(
         uuid, key, true);
-    // TiPE consumes key-downs represented by a View and leaves releases to
-    // the client. A modifier-only Shift tap is the one deliberate exception:
-    // its release toggles mode and is consumed.
-    return press == expectedPress && (!release || value == "Shift_L");
+    return press == expectedPress && !release;
 }
 }
 
@@ -136,8 +133,8 @@ int main() {
             CapabilityFlag::Preedit, CapabilityFlag::SurroundingText});
         instance.setCurrentInputMethod(icA, "tipe", true);
 
-        // A mode switch with an unfinished spelling creates suspended state.
-        // Switching to another IM must deactivate TiPE and clear that state.
+        // A mode switch commits unfinished spelling. Switching to another
+        // input method must deactivate TiPE without committing it again.
         if (!sendKey(frontend, uuidA, "n") ||
             !sendKey(frontend, uuidA, "i")) {
             fail("composition-a-not-accepted");
@@ -149,8 +146,9 @@ int main() {
             fail("initial-submode-not-chinese");
             return true;
         }
+        frontend->call<ITestFrontend::pushCommitExpectation>("ni");
         if (!sendKey(frontend, uuidA, "Shift_L", false)) {
-            fail("shift-mode-switch-not-consumed");
+            fail("shift-tap-was-consumed");
             return true;
         }
         entryA = instance.inputMethodEntry(icA);
@@ -159,10 +157,6 @@ int main() {
             fail("english-submode-not-visible");
             return true;
         }
-        // Switching away from TiPE must not silently discard an unfinished
-        // spelling. The deactivation path commits the suspended text
-        // literally before destroying the per-IM state.
-        frontend->call<ITestFrontend::pushCommitExpectation>("ni");
         instance.setCurrentInputMethod(icA, other, true);
         if (instance.inputMethod(icA) != other ||
             !icA->inputPanel().preedit().toString().empty()) {
@@ -271,6 +265,29 @@ int main() {
             if (!ic->inputPanel().clientPreedit().toString().empty() ||
                 !sendKey(frontend, uuid, "space", false)) {
                 fail("focus-return-resurrected-composition");
+                return true;
+            }
+            frontend->call<ITestFrontend::destroyInputContext>(uuid);
+        }
+        {
+            const auto uuid = frontend->call<ITestFrontend::createInputContext>(
+                "tipe-shift-commit-focus");
+            auto *ic = instance.inputContextManager().findByUUID(uuid);
+            ic->setCapabilityFlags({CapabilityFlag::Preedit,
+                                    CapabilityFlag::ClientUnfocusCommit});
+            instance.setCurrentInputMethod(ic, "tipe", true);
+            frontend->call<ITestFrontend::pushCommitExpectation>("n");
+            if (!sendKey(frontend, uuid, "n") ||
+                !sendKey(frontend, uuid, "Shift_L", false) ||
+                !ic->inputPanel().clientPreedit().toString().empty()) {
+                fail("english-mode-visible-preedit");
+                return true;
+            }
+            // Focus changes must not commit the spelling a second time.
+            ic->focusOut();
+            ic->focusIn();
+            if (!ic->inputPanel().clientPreedit().toString().empty()) {
+                fail("shift-preedit-survived-focus-out");
                 return true;
             }
             frontend->call<ITestFrontend::destroyInputContext>(uuid);

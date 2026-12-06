@@ -189,6 +189,16 @@ int main(){using namespace tipe; compact_arrow_regression(); retained_result_reg
  v=e.key("Space"); assert(v.commit=="你" && v.preedit=="hao" && e.raw()=="hao");
  v=e.key("ShiftTab"); assert(!v.expanded);
  if (e.decoderBackend() == DecoderBackend::LibIME) {
+   // Explicit conversion uses verified full pinyin and keeps English spans.
+   assert(e.convertPinyin("wo jintian wanshang ba API notes fa gei ni") ==
+          "我今天晚上把 API notes 发给你");
+   assert(e.convertPinyin("xiawu kan https://example.org/v1") ==
+          "下午看 https://example.org/v1");
+   assert(!e.convertPinyin("banana smoothie"));
+   assert(!e.convertPinyin("can you go"));
+   const auto mixed = e.analyzePinyin("xiexie everyone");
+   assert(mixed && mixed->needs_confirmation && mixed->text == "谢谢 everyone");
+   assert(!e.convertPinyin("xiexie everyone"));
    // Full pinyin, initials and mixed spellings can resemble English tokens.
    for (const auto &[spelling, expected] : {
        std::pair{"xiaolvgaodian", "效率高点"}, std::pair{"nvtongxue", "女同学"},

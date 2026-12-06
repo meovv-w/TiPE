@@ -42,7 +42,8 @@ try:
  keys('-k','Down');subprocess.run(['grim',str(out/'expanded.png')],check=True)
  keys('-k','Return');check('Enter literal','nihao')
  clear();keys('-d','100','nihao');keys('-k','space');check('Chinese commit','你好')
- clear();keys('-d','100','nihao');keys('-k','Shift_L');keys('-k','Shift_L');keys('-k','space');check('Mode roundtrip','你好')
+ clear();keys('-d','100','nihao');keys('-k','Shift_L');keys('-k','Shift_L')
+ keys('-d','100','shijie');keys('-k','space');check('Mode roundtrip','nihao世界')
  clear();keys('-d','100','github');keys('-k','space');check('English literal','github')
  print('Discord bootstrap Electron renderer: verified 4 local input paths; no chat tested')
 finally:

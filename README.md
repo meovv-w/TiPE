@@ -28,8 +28,9 @@ TiPE 是基于 **Fcitx5 + LibIME** 的中文拼音输入法。成熟词库负责
 | 正常输入拼音 | 稳定的预编辑文本，使用 LibIME 词典和语言模型提供候选 |
 | 查看更多候选 | 左右键在单行内移动、滚动候选；↓ / Tab 展开网格 |
 | 输入长句、逐段选词 | 已选前缀提交，剩余拼音保留；长组合按真实词边界继续解码 |
-| 编辑或切换语言 | 支持组合内光标、插入和删除；轻按 Shift 暂存组合并切换中英文 |
-| 输入英文、代码或网址 | 提供原文候选，支持大小写与可撤销的个人原文偏好 |
+| 编辑或切换语言 | 支持组合内光标、插入和删除。轻按 Shift 切到英文时，拼音原样上屏 |
+| 输入英文、代码或网址 | 英文状态直接把按键交给应用，中文状态也可提交原文 |
+| 一句话夹写拼音和英文 | 在英文状态连着打，按 Alt+Enter 原位转换刚键入的短句，再按一次恢复原文 |
 | 在不同应用打字 | GTK、Qt 与原生 Wayland 共用绘制器，以协议光标矩形定位 |
 
 **常用按键**：`Space` 选择候选 · `Enter` 提交原文 · `Shift` 中英切换 · `1–9 / 0` 选择当前编号组 · `PageUp / PageDown` 翻页。
@@ -56,7 +57,7 @@ TiPE 从选词、删除重输、编辑和完整选择链中积累证据。例如
 
 ### 本地小模型怎么工作
 
-本地小模型是随 TiPE 一起构建的**字符二元统计模型**。它从同一应用里至少确认三次的词句中统计相邻汉字，例如从「负责」学到「负」后常接「责」。后台根据个人学习数据生成模型快照。打开 **TiPE 控制中心 → 模型 → 本地小模型** 即可使用，无需下载权重、配置 API Key 或手动训练。
+本地小模型是随 TiPE 一起构建的**字符二元统计模型**。它从同一应用里至少确认三次的词句中统计相邻汉字，例如从「负责」学到「负」后常接「责」。后台根据个人学习数据生成模型快照。运行 `tipe model local-small` 即可使用，无需下载权重、配置 API Key 或手动训练。
 
 输入时，LibIME 先生成拼音候选，小模型只在内存中给其中一部分完整候选重新评分，保留 LibIME 的首选。分段选词时，如果刚选的字与后续候选之间有足够的重复证据，TiPE 会把该候选提前。例如在同一组合里先选「负」，剩下的 `ze` 可把「责」提到第二位，即使你从未单独确认过 `ze → 责`。
 
@@ -66,23 +67,14 @@ TiPE 从选词、删除重输、编辑和完整选择链中积累证据。例如
 
 - 默认在本机保存，不上传原始键盘流或整段周围文本。
 - 标记为密码或敏感用途的输入框不进入学习；无法可靠识别密码的 XIM 路径默认关闭学习。
-- 控制中心提供 **暂停、关闭、清空、导出和回滚**，无需训练按钮。
-- 云端需要显式配置与同意，发送范围和状态在模型页说明。
-
-<details>
-<summary><b>查看控制中心：学习状态、模型与支持</b></summary>
-<br>
-<p>统一的深色界面，清晰的学习统计与操作分组。窄窗口自动换行，大字体可滚动查看。</p>
-<img src="docs/assets/control-status.png" alt="TiPE 控制中心学习状态页" width="760">
-<img src="docs/assets/control-models.png" alt="TiPE 控制中心模型页" width="760">
-<img src="docs/assets/control-support.png" alt="TiPE 控制中心支持页" width="760">
-</details>
+- `tipe learning` 提供暂停、关闭、清空、导出和回滚。
+- 云端需要显式配置与同意，`tipe status` 提供云端后台状态。
 
 ## 开始使用
 
 ### 1. 构建核心
 
-需要 C++20 编译器、CMake ≥ 3.20、Ninja、pkg-config、Fcitx5 开发文件和 OpenSSL。完整候选绘制还需要 Pango/Cairo；建议安装 **LibIME 及词典/语言模型数据**，Qt6 Widgets / Network 用于控制中心。
+需要 C++20 编译器、CMake ≥ 3.20、Ninja、pkg-config、Fcitx5 开发文件和 OpenSSL。完整候选绘制还需要 Pango/Cairo；建议安装 **LibIME 及词典/语言模型数据**。
 
 Fedora 的核心依赖示例：
 
@@ -129,7 +121,7 @@ TIPE_CLASSICUI_SO="${XDG_CACHE_HOME:-$HOME/.cache}/tipe/fcitx5-classicui/build/b
 
 启用脚本会备份 profile，并重启当前用户的 Fcitx。安装器保留原文件备份、原子替换模块，**不修改 niri 配置或快捷键**；已有 `fcitx5.service` 时保存专用加载配置，使下次登录仍能加载用户模块。没有该服务的桌面通过 `scripts/run-user-fcitx.sh` 启动。
 
-打开控制中心：`~/.local/bin/tipe-control`。已运行的 GTK / Qt 应用需要在方便时重新打开，才能加载新模块。
+运行 `tipe help` 查看设置命令，运行 `tipe status` 读取 JSON 状态。已运行的 GTK / Qt 应用需要在方便时重新打开，才能加载新模块。
 
 <details>
 <summary><b>卸载与恢复</b></summary>
@@ -139,7 +131,7 @@ TIPE_CLASSICUI_SO="${XDG_CACHE_HOME:-$HOME/.cache}/tipe/fcitx5-classicui/build/b
 ./scripts/uninstall-user.sh
 ```
 
-卸载按清单恢复或移除安装文件，保留用户后续修改、个人学习和备份。若要删除学习数据，可先在控制中心点“清空”。
+卸载按清单恢复或移除安装文件，保留用户后续修改、个人学习和备份。若要删除学习数据，可先运行 `tipe learning clear`。
 
 </details>
 
@@ -173,7 +165,7 @@ TIPE_CLASSICUI_SO="${XDG_CACHE_HOME:-$HOME/.cache}/tipe/fcitx5-classicui/build/b
 
 ```text
 include/tipe/   核心、候选与学习接口
-src/           C++20 状态机、LibIME、模型、绘制与控制中心
+src/           C++20 状态机、LibIME、模型、绘制与命令行设置
 integration/   固定版本的 Fcitx / GTK / Qt 前端补丁
 packaging/     元数据、图标、主题与支持图片
 scripts/       安装、恢复、诊断和实际应用验证
@@ -185,7 +177,7 @@ docs/         中文说明、截图与验证证据
 
 ## 支持开发
 
-如果 TiPE 对你有帮助，欢迎支持它的持续开发。以下收款码与控制中心“支持”页一致，点击可查看原图。
+如果 TiPE 对你有帮助，欢迎支持它的持续开发。点击下方收款码可查看原图。
 
 <table>
   <tr><th align="center">微信</th><th align="center">支付宝</th></tr>

@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <string_view>
@@ -14,6 +15,21 @@ namespace fs = std::filesystem;
 
 namespace tipe {
 namespace {
+class ModelWriteLock {
+ public:
+  explicit ModelWriteLock(const std::string &directory)
+      : fd_(::open((directory + "/models.lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600)) {
+    if (fd_ >= 0 && ::flock(fd_, LOCK_EX) != 0) {
+      ::close(fd_);
+      fd_ = -1;
+    }
+  }
+  ~ModelWriteLock() { if (fd_ >= 0) ::close(fd_); }
+  explicit operator bool() const { return fd_ >= 0; }
+ private:
+  int fd_;
+};
+
 uint64_t fnv64(std::string_view value) {
   uint64_t hash = 1469598103934665603ULL;
   for (unsigned char byte : value) {
@@ -73,7 +89,7 @@ ModelSettings::ModelSettings(std::string dir) : dir_(std::move(dir)) {
   ::chmod(dir_.c_str(), 0700);
   std::lock_guard lock(mu_);
   load_local_small_locked();
-  if (!load_locked()) write_locked();
+  load_locked();
 }
 
 const char *ModelSettings::id(ModelBackend backend) {
@@ -96,7 +112,7 @@ bool ModelSettings::available(ModelBackend backend) const {
   // TiP is the local incremental preference layer implemented by Learner.
   // LocalSmall is compiled in and starts with an empty personal character
   // model. Cloud is available only when the user configured the complete
-  // opt-in gate. Without all three values the UI remains visibly disabled and
+  // opt-in gate. Without all three values the backend remains disabled and
   // a persisted hand-edited model selection cannot activate networking.
   if (backend == ModelBackend::TiP) return true;
   if (backend == ModelBackend::LocalSmall) return true;
@@ -168,17 +184,14 @@ bool ModelSettings::load_locked() {
     begin = tab + 1;
   }
   // Format: #tipe-model-v1, selected backend id, cloud enabled, API key path.
-  // Malformed or unavailable values safely fall back to TiP and disabled
-  // cloud requests.
+  // Unknown values fall back to TiP. Cloud availability is checked separately
+  // at runtime so an observer cannot reset settings it cannot use locally.
   if (fields.size() < 4 || fields[0] != "#tipe-model-v1") return false;
-  // Preserve the harmless API-key path while rejecting an unavailable or
-  // unknown selected backend.  The caller then rewrites a canonical TiP
-  // configuration atomically, so a stale hand-edited file cannot persist.
   cloud_api_key_path_ = fields[3];
   auto parsed = parse_id(fields[1]);
-  if (!parsed || !available(*parsed)) return false;
+  if (!parsed) return false;
   selected_ = *parsed;
-  cloud_enabled_ = fields[2] == "1" && available(ModelBackend::Cloud);
+  cloud_enabled_ = selected_ == ModelBackend::Cloud && fields[2] == "1";
   return true;
 }
 
@@ -187,10 +200,7 @@ bool ModelSettings::write_locked() const {
   const std::string tmp = path + ".tmp";
   std::ofstream file(tmp, std::ios::trunc);
   if (!file) return false;
-  // Keep the persisted cloud bit gated by the current explicit environment
-  // configuration; a stale file must never activate networking by itself.
-  const bool cloud = cloud_enabled_ && available(ModelBackend::Cloud);
-  file << "#tipe-model-v1\t" << id(selected_) << '\t' << (cloud ? 1 : 0)
+  file << "#tipe-model-v1\t" << id(selected_) << '\t' << (cloud_enabled_ ? 1 : 0)
        << '\t' << clean_field(cloud_api_key_path_) << '\n';
   file.close();
   if (!file) { std::error_code ignored; fs::remove(tmp, ignored); return false; }
@@ -215,7 +225,6 @@ bool ModelSettings::refresh() {
   ModelSettings staged(dir_, Staging{});
   staged.load_local_small_locked();
   const bool loaded = staged.load_locked();
-  if (!loaded) staged.write_locked();
   std::lock_guard lock(mu_);
   if (revision != revision_) return loaded;
   selected_ = staged.selected_; cloud_enabled_ = staged.cloud_enabled_;
@@ -226,43 +235,56 @@ bool ModelSettings::refresh() {
 
 ModelBackend ModelSettings::selected() const {
   std::lock_guard lock(mu_);
+  return effective_locked();
+}
+
+ModelBackend ModelSettings::effective_locked() const {
+  return available(selected_) ? selected_ : ModelBackend::TiP;
+}
+
+ModelBackend ModelSettings::configured() const {
+  std::lock_guard lock(mu_);
   return selected_;
 }
 
 bool ModelSettings::select(ModelBackend backend) {
+  return available(backend) && configure(backend);
+}
+
+bool ModelSettings::configure(ModelBackend backend) {
   std::lock_guard lock(mu_);
-  if (!available(backend)) return false;
+  ModelWriteLock file_lock(dir_);
+  if (!file_lock) return false;
   ++revision_;
-  if (selected_ == backend) {
-    cloud_enabled_ = backend == ModelBackend::Cloud;
-    write_locked();
-    return true;
-  }
+  load_locked();
   selected_ = backend;
   cloud_enabled_ = backend == ModelBackend::Cloud;
-  return write_locked();
+  if (write_locked()) return true;
+  load_locked();
+  return false;
 }
 
 std::vector<ModelBackendInfo> ModelSettings::backends() const {
   std::lock_guard lock(mu_);
+  const auto selected = effective_locked();
   std::vector<ModelBackendInfo> result;
   result.push_back({ModelBackend::TiP, "TiP（个人学习）",
                     "根据你的选词和提交结果，安静地整理个人偏好。",
                     "输入后的后台低优先级整理；不需要手动训练。",
                     "只保存在本机，不发送键盘数据。", "可用", true,
-                    selected_ == ModelBackend::TiP});
+                    selected == ModelBackend::TiP});
   result.push_back({ModelBackend::LocalSmall, "本地小模型",
                     "从反复选择的词句中学习汉字搭配，分段选词时也会参考刚选的字词；可另加领域词表。",
                     "后台自动学习；输入时在内存中评分，保留基础词库首选。",
                     "数据和模型文件均留在本机。", available(ModelBackend::LocalSmall)
                       ? "可用（本机自动学习）" : "未安装本地模型",
-                    available(ModelBackend::LocalSmall), selected_ == ModelBackend::LocalSmall});
+                    available(ModelBackend::LocalSmall), selected == ModelBackend::LocalSmall});
   result.push_back({ModelBackend::Cloud, "云端大模型",
                     "可选的云端候选增强，只使用已验证的短期结果。",
                     "后台发送选词/提交语义事件；候选缓存有时间和容量上限。",
                     "只发送提交/选词语义事件，不发送原始键盘流。",
                     available(ModelBackend::Cloud) ? "已配置，可用" : "未配置或未同意", available(ModelBackend::Cloud),
-                    selected_ == ModelBackend::Cloud});
+                    selected == ModelBackend::Cloud});
   return result;
 }
 
@@ -274,11 +296,16 @@ bool ModelSettings::cloud_enabled() const {
 bool ModelSettings::set_cloud_api_key_path(std::string path) {
   // A path is harmless metadata and can be configured ahead of a future
   // backend.  It never enables cloud requests or reads the secret.
-  if (path.size() > 4096) return false;
+  if (path.size() > 4096 || path.find_first_of("\t\r\n") != std::string::npos) return false;
   std::lock_guard lock(mu_);
+  ModelWriteLock file_lock(dir_);
+  if (!file_lock) return false;
   ++revision_;
-  cloud_api_key_path_ = clean_field(std::move(path));
-  return write_locked();
+  load_locked();
+  cloud_api_key_path_ = std::move(path);
+  if (write_locked()) return true;
+  load_locked();
+  return false;
 }
 
 std::string ModelSettings::cloud_api_key_path() const {

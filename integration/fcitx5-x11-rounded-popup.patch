@@ -1,0 +1,49 @@
+--- a/src/ui/classic/xcbui.h
++++ b/src/ui/classic/xcbui.h
+@@ -61,6 +61,7 @@
+     int defaultScreen() const { return defaultScreen_; }
+     xcb_colormap_t colorMap() const { return colorMap_; }
+     xcb_visualid_t visualId() const;
++    xcb_visualid_t candidateVisualId() const;
+     void update(UserInterfaceComponent component,
+                 InputContext *inputContext) override;
+     void updateCursor(InputContext *inputContext) override;
+--- a/src/ui/classic/xcbui.cpp
++++ b/src/ui/classic/xcbui.cpp
+@@ -493,7 +493,7 @@
+     CLASSICUI_DEBUG() << "Refresh color map: " << colorMap_
+                       << " vid: " << visualId()
+                       << " CompMgr: " << compMgrWindow_;
+-    inputWindow_->createWindow(visualId());
++    inputWindow_->createWindow(candidateVisualId());
+     // mainWindow_->createWindow();
+ }
+
+@@ -699,6 +699,16 @@
+     return screen->root_visual;
+ }
+
++xcb_visualid_t XCBUI::candidateVisualId() const {
++    // The Wayland compositor blends XWayland popup surfaces even when there
++    // is no X11 compositing-manager selection. Keep the candidate's alpha
++    // channel in this case so the rounded corners expose the client beneath.
++    if (parent_->xcb()->call<IXCBModule::isXWayland>(displayName_)) {
++        return findVisual(xcb_aux_get_screen(conn_, defaultScreen_));
++    }
++    return visualId();
++}
++
+ void XCBUI::update(UserInterfaceComponent component,
+                    InputContext *inputContext) {
+     if (component == UserInterfaceComponent::InputPanel) {
+--- a/src/ui/classic/xcbinputwindow.cpp
++++ b/src/ui/classic/xcbinputwindow.cpp
+@@ -222,7 +222,7 @@
+     if (!wid_) {
+         // Rebuild outside the event-filter callback: replacing its handler
+         // while that same handler is executing would invalidate the callback.
+-        createWindow(ui_->visualId());
++        createWindow(ui_->candidateVisualId());
+         if (!wid_) return;
+         recreated = true;
+     }

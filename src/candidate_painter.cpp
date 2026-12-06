@@ -3,11 +3,43 @@
 #include <pango/pangocairo.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <memory>
 
 namespace tipe::painter {
 namespace {
+
+struct Palette {
+  unsigned background, outline, text, muted, selected, selected_outline,
+      selected_label, divider;
+};
+
+constexpr Palette dark = {
+    0x151515, 0x585858, 0xF3F3F2, 0xB3B3B3,
+    0x353535, 0x818181, 0x202020, 0x4D4D4D};
+constexpr Palette warm_light = {
+    0xFAF7F1, 0x5F5B50, 0x262520, 0x625F56,
+    0xE9E6DC, 0x5F5B50, 0xFFFDF7, 0xD8D5CC};
+
+void set_color(cairo_t *cr, unsigned rgb, double alpha = 1) {
+  cairo_set_source_rgba(cr, (rgb >> 16) / 255.0, ((rgb >> 8) & 255) / 255.0,
+                        (rgb & 255) / 255.0, alpha);
+}
+
+Theme current_theme() {
+  using Clock = std::chrono::steady_clock;
+  // Re-read an external theme change on the next repaint after a short cache
+  // interval. The settings file is never opened for every keystroke.
+  thread_local Clock::time_point refresh_at{};
+  thread_local Theme result = Theme::Dark;
+  const auto now = Clock::now();
+  if (now >= refresh_at) {
+    result = read_theme();
+    refresh_at = now + std::chrono::seconds(1);
+  }
+  return result;
+}
 
 struct LayoutHandle {
   PangoLayout *value{};
@@ -51,10 +83,9 @@ void rounded(cairo_t *cr, double x, double y, double w, double h, double r) {
   cairo_close_path(cr);
 }
 
-void chevron(cairo_t *cr, double cx, double cy, double size, double red,
-             double green, double blue, double alpha) {
+void chevron(cairo_t *cr, double cx, double cy, double size, unsigned color, double alpha) {
   cairo_save(cr);
-  cairo_set_source_rgba(cr, red, green, blue, alpha);
+  set_color(cr, color, alpha);
   cairo_set_line_width(cr, std::max(1.0, size / 5.0));
   cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
   cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
@@ -66,8 +97,8 @@ void chevron(cairo_t *cr, double cx, double cy, double size, double red,
 }
 
 void draw_text(cairo_t *cr, const std::string &text, const grid::Rect &rect,
-               int pixels, bool ellipsize, double red, double green,
-               double blue) {
+               int pixels, bool ellipsize, unsigned color,
+               PangoAlignment alignment = PANGO_ALIGN_LEFT) {
   if (rect.width <= 0 || rect.height <= 0) return;
   LayoutHandle l{pango_cairo_create_layout(cr)};
   pango_layout_set_text(l.value, text.c_str(), static_cast<int>(text.size()));
@@ -75,6 +106,7 @@ void draw_text(cairo_t *cr, const std::string &text, const grid::Rect &rect,
   pango_layout_set_font_description(l.value, d);
   pango_font_description_free(d);
   pango_layout_set_single_paragraph_mode(l.value, true);
+  pango_layout_set_alignment(l.value, alignment);
   pango_layout_set_width(l.value, rect.width * PANGO_SCALE);
   pango_layout_set_height(l.value, rect.height * PANGO_SCALE);
   pango_layout_set_ellipsize(l.value,
@@ -84,7 +116,7 @@ void draw_text(cairo_t *cr, const std::string &text, const grid::Rect &rect,
   cairo_save(cr);
   cairo_rectangle(cr, rect.x, rect.y, rect.width, rect.height);
   cairo_clip(cr);
-  cairo_set_source_rgb(cr, red, green, blue);
+  set_color(cr, color);
   cairo_move_to(cr, rect.x, rect.y + std::max(0, (rect.height - th) / 2));
   pango_cairo_show_layout(cr, l.value);
   cairo_restore(cr);
@@ -130,14 +162,14 @@ Frame make_frame(std::vector<std::string> texts, std::string preedit,
   if (frame.candidates.empty() && !frame.preedit.empty())
     frame.width = std::min(aw, std::max(frame.width, metrics.width(frame.preedit) + 12));
   frame.height = std::min(ah, std::max(1, frame.layout.bounds.height));
-  if (header) frame.preedit_rect = {6, 2,
-      std::max(0, frame.width - 2 * 6), header - 2};
+  if (header) frame.preedit_rect = {10, 1,
+      std::max(0, frame.width - 20), header - 3};
   if (footer && (frame.layout.has_previous() || frame.layout.has_next())) {
     frame.page_text = std::to_string(frame.layout.begin + 1) + "–" +
                       std::to_string(frame.layout.end) + " / " +
                       std::to_string(frame.layout.total);
-    frame.footer_rect = {6, frame.height,
-        std::max(0, frame.width - 2 * 6), footer};
+    frame.footer_rect = {10, frame.height,
+        std::max(0, frame.width - 20), footer};
     frame.height = std::min(ah, frame.height + footer);
   }
   // An empty candidate list still needs a stable preedit surface.
@@ -175,56 +207,80 @@ Frame measure(std::span<const std::string> candidates, std::string preedit,
 }
 
 void paint(cairo_t *cr, const Frame &frame) {
+  paint(cr, frame, current_theme());
+}
+
+void paint(cairo_t *cr, const Frame &frame, Theme theme) {
   if (!cr) return;
+  const auto &palette = theme == Theme::WarmLight ? warm_light : dark;
   cairo_save(cr);
   cairo_scale(cr, frame.scale_factor, frame.scale_factor);
-  // Dark candidate capsule/panel with a hairline outline, light text and
-  // a blue rounded selection. The same
-  // renderer is used by GTK, Qt and classicui, so a toolkit switch cannot
-  // change the visual language halfway through a composition.
   rounded(cr, 0.5, 0.5, std::max(0, frame.width - 1),
-          std::max(0, frame.height - 1), frame.expanded ? 10 : frame.height / 2.0);
-  cairo_set_source_rgba(cr, 26.0 / 255.0, 26.0 / 255.0, 28.0 / 255.0, 0.98);
+          std::max(0, frame.height - 1), frame.expanded ? 10 : 8);
+  set_color(cr, palette.background);
   cairo_fill_preserve(cr);
-  cairo_set_source_rgba(cr, 0.42, 0.43, 0.46, 0.88);
+  set_color(cr, palette.outline);
   cairo_set_line_width(cr, 1.0);
   cairo_stroke(cr);
-  if (!frame.preedit.empty()) {
-    draw_text(cr, frame.preedit, frame.preedit_rect, frame.font_pixels,
-              true, 0.94, 0.95, 0.97);
+  if (frame.preedit_rect.height > 0) {
+    const bool header = frame.expanded && !frame.layout.cells.empty();
+    draw_text(cr, frame.preedit, frame.preedit_rect,
+              frame.font_pixels - (header ? 2 : 0), true,
+              header ? palette.muted : palette.text);
+    if (header && frame.preedit_rect.width > 0) {
+      const auto &rect = frame.preedit_rect;
+      const double y = rect.y + rect.height + 0.5;
+      set_color(cr, palette.divider, 0.75);
+      cairo_move_to(cr, rect.x, y);
+      cairo_line_to(cr, rect.x + rect.width, y);
+      cairo_stroke(cr);
+    }
   }
   for (const auto &cell : frame.layout.cells) {
     const bool selected = static_cast<int>(cell.candidate_index) == frame.selected;
-    if (selected) {
-      cairo_set_source_rgb(cr, 10.0 / 255.0, 132.0 / 255.0, 255.0 / 255.0);
-      rounded(cr, cell.rect.x, cell.rect.y, cell.rect.width, cell.rect.height,
-              frame.expanded ? 6 : cell.rect.height / 2.0);
-      cairo_fill(cr);
+    const auto &rect = cell.rect;
+    if (selected && rect.width > 3 && rect.height > 3) {
+      set_color(cr, palette.selected);
+      rounded(cr, rect.x + 1.5, rect.y + 1.5, rect.width - 3, rect.height - 3, 5);
+      cairo_fill_preserve(cr);
+      set_color(cr, palette.selected_outline);
+      cairo_stroke(cr);
     }
-    grid::Rect label{cell.rect.x + 3, cell.rect.y, std::min(20, cell.text_rect.x - cell.rect.x - 3), cell.rect.height};
-    draw_text(cr, cell.label ? std::string(1, cell.label) : std::string{}, label, frame.font_pixels - 3, false,
-              selected ? 0.96 : 0.58, selected ? 0.98 : 0.60, selected ? 1.0 : 0.64);
+    if (cell.label) {
+      const int label_width = std::min(20, cell.text_rect.x - rect.x - 4);
+      grid::Rect label{rect.x + 3, rect.y, label_width, rect.height};
+      const bool keycap = label.width >= 12 && label.height >= 18;
+      if (keycap) {
+        label.height = std::min(rect.height - 4, std::max(16, frame.font_pixels));
+        label.y += (rect.height - label.height) / 2;
+        set_color(cr, selected ? palette.text : palette.divider);
+        rounded(cr, label.x + 0.5, label.y + 0.5, label.width - 1, label.height - 1, 3);
+        if (selected) cairo_fill(cr);
+        else cairo_stroke(cr);
+      }
+      draw_text(cr, std::string(1, cell.label), label, frame.font_pixels - 5, false,
+                selected && keycap ? palette.selected_label : palette.muted,
+                keycap ? PANGO_ALIGN_CENTER : PANGO_ALIGN_LEFT);
+    }
     if (cell.candidate_index < frame.candidates.size())
       draw_text(cr, frame.candidates[cell.candidate_index], cell.text_rect,
-                frame.font_pixels, cell.elide,
-                selected ? 1.0 : 0.94, selected ? 1.0 : 0.95,
-                selected ? 1.0 : 0.97);
+                frame.font_pixels, cell.elide, palette.text);
   }
-  if (!frame.expanded && frame.width >= 28) {
+  if (!frame.expanded && !frame.layout.cells.empty() && frame.width >= 28) {
     const double divider_x = frame.width - 29.0;
     cairo_save(cr);
-    cairo_set_source_rgba(cr, 0.68, 0.69, 0.72, 0.46);
+    set_color(cr, palette.divider);
     cairo_set_line_width(cr, 1.0);
     cairo_move_to(cr, divider_x, 6.0);
     cairo_line_to(cr, divider_x, std::max(6.0, frame.height - 6.0));
     cairo_stroke(cr);
     cairo_restore(cr);
     chevron(cr, frame.width - 14.0, frame.height / 2.0, 9.0,
-            0.70, 0.72, 0.76, 0.82);
+            palette.muted, 1.0);
   }
   if (!frame.page_text.empty())
     draw_text(cr, frame.page_text, frame.footer_rect,
-              frame.font_pixels - 4, true, 0.68, 0.70, 0.74);
+              frame.font_pixels - 4, true, palette.muted, PANGO_ALIGN_RIGHT);
   cairo_restore(cr);
 }
 

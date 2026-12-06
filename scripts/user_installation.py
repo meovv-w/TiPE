@@ -12,21 +12,28 @@ CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
 STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "tipe"
 CLASSIC_DATA = Path(os.environ.get("FCITX_DATA_HOME") or DATA)
 STARTUP_DROPIN = CONFIG / "systemd/user/fcitx5.service.d/60-tipe.conf"
+THEME_RELATIVE = "share/fcitx5/themes/MacOS-Dark/"
 CORE_RELATIVE = [
-    "bin/tipe-demo", "bin/tipe-diagnose", "bin/tipe-trainer", "bin/tipe-control",
+    "bin/tipe", "bin/tipe-demo", "bin/tipe-diagnose", "bin/tipe-trainer",
     "lib/fcitx5/libtipe.so", "lib/fcitx5/libtipe-ui.so",
-    "share/applications/tipe.desktop", "share/fcitx5/inputmethod/tipe.conf",
+    "share/fcitx5/inputmethod/tipe.conf",
     "share/fcitx5/addon/tipe.conf", "share/fcitx5/addon/tipe-ui.conf",
     "share/icons/hicolor/scalable/apps/tipe.svg",
-    *["share/fcitx5/themes/MacOS-Dark/" + name for name in ("theme.conf", "panel.svg", "highlight.svg")]]
+    *[THEME_RELATIVE + name for name in ("panel.png", "highlight.png", "theme.conf")]]
 
 
 def destination(relative):
     return DATA / relative[6:] if relative.startswith("share/") else HOME / ".local" / relative
 
 
+def retired_core():
+    return [destination("bin/tipe-control"), destination("share/applications/tipe.desktop")]
+
+
 def allowed_core():
-    return {destination(p) for p in CORE_RELATIVE} | {
+    # Upgrades must still be able to restore SVGs recorded by older installers.
+    return {destination(p) for p in CORE_RELATIVE} | set(retired_core()) | {
+        destination(THEME_RELATIVE + name) for name in ("panel.svg", "highlight.svg")} | {
         CONFIG / "fcitx5/addon" / p for p in ("libtipe.so", "libtipe-ui.so", "libclassicui.so",
                                               "tipe.conf", "tipe-ui.conf", "classicui.conf")} | {
         CONFIG / "fcitx5/inputmethod/tipe.conf", CONFIG / "fcitx5/conf/classicui.conf",

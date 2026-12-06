@@ -1,6 +1,7 @@
 #pragma once
 
 #include "tipe/candidate_grid.hpp"
+#include "tipe/candidate_theme.hpp"
 
 #include <cairo/cairo.h>
 
@@ -49,6 +50,7 @@ Frame measure(std::span<const std::string> candidates, std::string preedit,
 // and ellipsizing happen inside each grid cell, so long words cannot paint
 // over neighboring candidates.
 void paint(cairo_t *, const Frame &);
+void paint(cairo_t *, const Frame &, Theme);
 
 // Mouse coordinates are physical surface pixels; scale_factor is applied
 // before delegating to the Layout used for drawing. Protocols delivering

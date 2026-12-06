@@ -20,6 +20,13 @@
 #include <cstdlib>
 #include <string_view>
 #include <unordered_map>
+#ifdef TIPE_HAS_UNIMETYPE
+#include "unimetype_conversion.hpp"
+#include <fcitx/inputcontextmanager.h>
+#include <fcitx-utils/event.h>
+#include <charconv>
+#include <future>
+#endif
 
 namespace {
 // Keep this in sync with the core's numeric selection convention: 1..9 are
@@ -43,6 +50,15 @@ class EngineAddon final : public fcitx::InputMethodEngine {
     // event.  Erasing on that event releases each Engine (and its LibIME
     // context) before a frontend can reuse the address for a new context.
     if (manager && manager->instance()) {
+#ifdef TIPE_HAS_UNIMETYPE
+      if (const char *value = std::getenv("TIPE_UNIMETYPE_PORT")) {
+        const std::string_view port(value);
+        const auto parse = std::from_chars(port.data(), port.data() + port.size(), model_port_);
+        if (parse.ec != std::errc{} || parse.ptr != port.data() + port.size())
+          model_port_ = 0;
+        if (model_port_) instance_ = manager->instance();
+      }
+#endif
       destroy_watch_ = manager->instance()->watchEvent(
           fcitx::EventType::InputContextDestroyed,
           fcitx::EventWatcherPhase::Default, [this](fcitx::Event &event) {
@@ -72,7 +88,7 @@ class EngineAddon final : public fcitx::InputMethodEngine {
 
   void keyEvent(const fcitx::InputMethodEntry&, fcitx::KeyEvent& event) override {
     auto* ic=event.inputContext(); if(!ic) return;
-    auto& state=engines_[ic];
+    auto& state = engines_[ic];
     auto& e=state.engine;
     // Native terminal clients do not expose retained surrounding text and
     // can discard preedit on text-input leave. Preserve their server-owned
@@ -121,11 +137,9 @@ class EngineAddon final : public fcitx::InputMethodEngine {
                          fcitx::KeyState::Meta});
     const bool shift_symbol = sym == FcitxKey_Shift_L ||
                               sym == FcitxKey_Shift_R;
-
-    // A Shift tap is a mode switch, but only after release.  Keeping the
-    // press unhandled lets Shift+letter and Shift+punctuation reach the
-    // application unchanged.  ISO_Left_Tab is handled below as the explicit
-    // Shift+Tab input-method command.
+    // Switch on release, and pass both Shift edges through so the client
+    // never sees an unmatched modifier press. Shift chords still reach the
+    // client without toggling the mode.
     if (shift_symbol) {
       if (event.isRelease()) {
         const bool tap = state.shift_down && !state.shift_chord &&
@@ -134,9 +148,11 @@ class EngineAddon final : public fcitx::InputMethodEngine {
         state.shift_chord = false;
         e.observe("Shift", true);
         if (tap) {
+          state.clearConversion();
           auto v = e.modeSwitch();
+          if (v.mode == tipe::Mode::English && e.hasComposition())
+            v = e.commitLiteral("Shift");
           update(ic, v);
-          event.filterAndAccept();
         }
       } else {
         state.shift_down = true;
@@ -189,6 +205,12 @@ class EngineAddon final : public fcitx::InputMethodEngine {
     const bool shift_held = state.shift_down ||
         key.states().testAny(fcitx::KeyState::Shift) ||
         orig_key.states().testAny(fcitx::KeyState::Shift);
+    if (e.mode() == tipe::Mode::English) {
+      if (shift_held && !event.isRelease()) state.shift_chord = true;
+      handleEnglish(ic, event, state, telemetry_key(), untrusted_privacy ||
+          ic->capabilityFlags().testAny(fcitx::CapabilityFlag::PasswordOrSensitive));
+      return;
+    }
     // Do not feed printable keys into the IM, which would otherwise consume
     // Shift+A and prevent the client from receiving the uppercase character.
     if (shift_held && !event.isRelease() && !non_shift_modifier &&
@@ -210,6 +232,12 @@ class EngineAddon final : public fcitx::InputMethodEngine {
     // Ctrl+Backspace must not become an IM Backspace action.
     if (non_shift_modifier) {
       e.observe(telemetry_key(), event.isRelease());
+      // End the composition before the editor handles Select All. Otherwise
+      // the next spelling can continue the old preedit outside the selection.
+      if (!event.isRelease() && key.check(FcitxKey_A, fcitx::KeyState::Ctrl) &&
+          e.hasComposition()) {
+        update(ic, e.reset(true));
+      }
       return;
     }
 
@@ -302,9 +330,6 @@ class EngineAddon final : public fcitx::InputMethodEngine {
       e.invalidateCommitHistory();
       return;
     }
-    // A Chinese composition can be suspended while English mode is active;
-    // the core will restore it on Space/Enter before committing.  Consult the
-    // full composition state so the adapter consumes that commit exactly once.
     const bool had_composition = e.hasComposition();
     // Once the client moves its real insertion cursor, the last committed
     // chunk no longer has a trustworthy ownership relationship with the
@@ -368,11 +393,9 @@ class EngineAddon final : public fcitx::InputMethodEngine {
       const bool explicit_switch =
           switched &&
           switched->reason() != fcitx::InputMethodSwitchedReason::CapabilityChanged;
-      // A frontend without inline preedit has nothing for either Fcitx or
-      // the client to flush. Its composition lives only in the candidate
-      // panel, so TiPE owns that focus-out commit. Test the actual published
-      // preedit rather than guessing from a toolkit or application name.
-      const bool panel_only_focus_out =
+      // TiPE owns the focus-out commit if the client has no published text
+      // to flush.
+      const bool focus_out_without_client_preedit =
           event.type() == fcitx::EventType::InputContextFocusOut &&
           ic->inputPanel().clientPreedit().toStringForCommit().empty();
       const bool sensitive = ic->capabilityFlags().testAny(
@@ -392,7 +415,7 @@ class EngineAddon final : public fcitx::InputMethodEngine {
       // clear focus before delivering the switch/deactivate event (common
       // for Ctrl+Space).  The context still owns the composition and must
       // flush it before its Engine state is destroyed.
-      if ((explicit_switch || panel_only_focus_out) && !sensitive &&
+      if ((explicit_switch || focus_out_without_client_preedit) && !sensitive &&
           it->second.engine.hasComposition()) {
         const auto view = it->second.engine.commitLiteral(
             explicit_switch ? "SwitchIM" : "FocusOut");
@@ -404,7 +427,18 @@ class EngineAddon final : public fcitx::InputMethodEngine {
     ic->updatePreedit();
     ic->updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
   }
-  void reset(const fcitx::InputMethodEntry&, fcitx::InputContextEvent& event) override { if(auto* ic=event.inputContext()){engines_.erase(ic);ic->inputPanel().reset();ic->updatePreedit();} }
+  void reset(const fcitx::InputMethodEntry&, fcitx::InputContextEvent& event) override {
+    if (auto *ic = event.inputContext()) {
+      if (auto it = engines_.find(ic); it != engines_.end()) {
+        // Toolkits reset the preedit when the host caret or selection changes.
+        // Reset only composition state, keeping the explicitly chosen mode.
+        it->second.engine.reset(true);
+        if (it->second.converted.empty()) it->second.clearConversion();
+      }
+      ic->inputPanel().reset();
+      ic->updatePreedit();
+    }
+  }
   void activate(const fcitx::InputMethodEntry&, fcitx::InputContextEvent& event) override {
     if (auto *ic = event.inputContext()) {
       auto [it, inserted] = engines_.try_emplace(ic);
@@ -421,9 +455,13 @@ class EngineAddon final : public fcitx::InputMethodEngine {
       }
     }
   }
-  std::string subMode(const fcitx::InputMethodEntry&, fcitx::InputContext& ic) override { auto it=engines_.find(&ic); return it!=engines_.end() && it->second.engine.mode()==tipe::Mode::English ? "英文" : "中文"; }
+  std::string subMode(const fcitx::InputMethodEntry&, fcitx::InputContext& ic) override {
+    const auto it = engines_.find(&ic);
+    return it != engines_.end() && it->second.engine.mode() == tipe::Mode::English
+        ? "英文" : "中文";
+  }
   std::string overrideIcon(const fcitx::InputMethodEntry&) override { return "tipe"; }
-  std::vector<fcitx::InputMethodEntry> listInputMethods() override { std::vector<fcitx::InputMethodEntry> out; fcitx::InputMethodEntry e("tipe","TiPE","zh_CN","tipe"); e.setNativeName("TiPE 中文").setIcon("tipe").setLabel("T").setConfigurable(true); out.emplace_back(std::move(e)); return out; }
+  std::vector<fcitx::InputMethodEntry> listInputMethods() override { std::vector<fcitx::InputMethodEntry> out; fcitx::InputMethodEntry e("tipe","TiPE","zh_CN","tipe"); e.setNativeName("TiPE 中文").setIcon("tipe").setLabel("T"); out.emplace_back(std::move(e)); return out; }
   void select(fcitx::InputContext* ic,size_t i){auto it=engines_.find(ic);if(it==engines_.end())return;auto v=it->second.engine.select(i);update(ic,v);}
  private:
   void confirmRetained(fcitx::InputContext *ic,tipe::Engine &engine,bool editing) {
@@ -447,16 +485,15 @@ class EngineAddon final : public fcitx::InputMethodEngine {
   }
   void update(fcitx::InputContext* ic,const tipe::View& v){
     if(!v.commit.empty()) ic->commitString(v.commit);
-    fcitx::Text preedit(v.preedit);
-    // Text::setCursor uses a UTF-8 byte offset, exactly what the core exposes
-    // in View::preedit_cursor.  Clamp defensively for frontends that receive
-    // a stale view during an InputContext transition.
-    preedit.setCursor(static_cast<int>(std::min(v.preedit_cursor, v.preedit.size())));
+    const bool chinese = v.mode == tipe::Mode::Chinese;
+    fcitx::Text preedit;
+    // Clear the published preedit on both surfaces while typing in English.
+    if (chinese) {
+      preedit = fcitx::Text(v.preedit);
+      // Both cursors are UTF-8 byte offsets.
+      preedit.setCursor(static_cast<int>(std::min(v.preedit_cursor, v.preedit.size())));
+    }
     const bool client_preedit = ic->capabilityFlags().test(fcitx::CapabilityFlag::Preedit);
-    // updatePreedit() sends clientPreedit(), not the popup's preedit().
-    // Publishing only the latter hid suspended pinyin in English mode as
-    // soon as the Chinese candidate popup disappeared. Keep it inline when
-    // the frontend supports preedit, with a popup text fallback otherwise.
     const bool client_side_panel = ic->capabilityFlags().test(
         fcitx::CapabilityFlag::ClientSideInputPanel);
     ic->inputPanel().setClientPreedit(client_preedit ? preedit : fcitx::Text{});
@@ -464,10 +501,8 @@ class EngineAddon final : public fcitx::InputMethodEngine {
     // application-owned popup. Sending the same preedit through InputPanel
     // makes classicui draw a second spelling line above that popup. Keep the
     // fallback text only for frontends that do not own a client-side panel.
-    ic->inputPanel().setPreedit(
-        client_side_panel || (v.mode == tipe::Mode::English && client_preedit)
-            ? fcitx::Text{} : preedit);
-    if(v.candidates.empty()) {
+    ic->inputPanel().setPreedit(client_side_panel ? fcitx::Text{} : preedit);
+    if (!chinese || v.candidates.empty()) {
       // Clearing the list is essential in English mode and after commit;
       // an empty CommonCandidateList would otherwise leave a blank popup.
       ic->inputPanel().setCandidateList(nullptr);
@@ -519,11 +554,182 @@ class EngineAddon final : public fcitx::InputMethodEngine {
   }
   struct ContextState {
     tipe::Engine engine;
+    std::string typed;
+    std::string converted;
+    unsigned int conversion_start{};
+    uint64_t pending_conversion{};
+    bool conversion_key_down{};
     bool shift_down{};
     bool shift_chord{};
     bool native_terminal_without_surrounding{};
     bool focus_suspended{};
+    void clearConversion() {
+      typed.clear();
+      converted.clear();
+      pending_conversion = 0;
+    }
   };
+
+  void handleEnglish(fcitx::InputContext *ic, fcitx::KeyEvent &event,
+                     ContextState &state, const std::string &name, bool sensitive) {
+    const auto &key = event.key();
+    const bool can_convert = !sensitive && ic->capabilityFlags().test(
+        fcitx::CapabilityFlag::SurroundingText);
+    if (!can_convert) state.clearConversion();
+    const bool is_return = key.sym() == FcitxKey_Return ||
+                           key.sym() == FcitxKey_KP_Enter;
+    if (is_return && state.conversion_key_down) {
+      event.filterAndAccept();
+      if (event.isRelease()) state.conversion_key_down = false;
+      return;
+    }
+    if (event.isRelease()) {
+      state.engine.observe(name, true);
+      return;
+    }
+
+    const auto &surrounding = ic->surroundingText();
+    if (can_convert && is_return && key.check(key.sym(), fcitx::KeyState::Alt)) {
+      if (convertAtCursor(ic, state)) {
+        state.conversion_key_down = true;
+        event.filterAndAccept();
+        return;
+      }
+      state.clearConversion();
+    }
+    const auto letter = fcitx::Key::keySymToUTF8(key.sym());
+    const auto modifiers = key.states().testAny(fcitx::KeyStates{
+        fcitx::KeyState::Ctrl, fcitx::KeyState::Alt, fcitx::KeyState::Super,
+        fcitx::KeyState::Hyper, fcitx::KeyState::Meta});
+    const bool printable = !modifiers &&
+        ((letter.size() == 1 && letter[0] >= ' ' && letter[0] <= '~') ||
+         (!letter.empty() && static_cast<unsigned char>(letter.front()) >= 0x80));
+    state.pending_conversion = 0;
+
+    state.engine.observe(name, false);
+    state.engine.invalidateCommitHistory();
+    if (printable && can_convert && letter.size() == 1 && surrounding.isValid()) {
+      if (!state.converted.empty()) state.clearConversion();
+      if (state.typed.empty()) {
+        if (surrounding.cursor() != surrounding.anchor()) return;
+        state.conversion_start = surrounding.cursor();
+      }
+      // One byte beyond the limit keeps an overlong uninterrupted run from
+      // ever being mistaken for a complete convertible phrase.
+      if (state.typed.size() <= tipe::Engine::kConversionLimit) state.typed += letter;
+    } else {
+      state.clearConversion();
+    }
+  }
+
+  static std::optional<unsigned int> matchingSuffix(
+      fcitx::InputContext *ic, const ContextState &state) {
+    if (state.typed.empty() || state.typed.size() > tipe::Engine::kConversionLimit)
+      return std::nullopt;
+    const auto &surrounding = ic->surroundingText();
+    if (!surrounding.isValid() || surrounding.cursor() != surrounding.anchor())
+      return std::nullopt;
+    const auto &written = state.converted.empty() ? state.typed : state.converted;
+    const auto &text = surrounding.text();
+    const auto length = fcitx::utf8::lengthValidated(text);
+    const auto count = fcitx::utf8::lengthValidated(written);
+    const auto cursor = surrounding.cursor();
+    if (length == fcitx::utf8::INVALID_LENGTH || count == fcitx::utf8::INVALID_LENGTH ||
+        cursor > length || count > cursor || cursor - count != state.conversion_start)
+      return std::nullopt;
+    const auto end = fcitx::utf8::nextNChar(text.begin(), cursor);
+    const auto begin = fcitx::utf8::nextNChar(text.begin(), cursor - count);
+    if (!std::equal(begin, end, written.begin(), written.end())) return std::nullopt;
+    return count;
+  }
+
+  static void writeConversion(fcitx::InputContext *ic, ContextState &state,
+                              unsigned int count, std::string result) {
+    state.converted = std::move(result);
+    ic->deleteSurroundingText(-static_cast<int>(count), count);
+    ic->commitString(state.converted);
+  }
+
+  bool convertAtCursor(fcitx::InputContext *ic, ContextState &state) {
+    const auto count = matchingSuffix(ic, state);
+    if (!count) return false;
+    if (!state.converted.empty()) {
+      ic->deleteSurroundingText(-static_cast<int>(*count), *count);
+      ic->commitString(state.typed);
+      state.clearConversion();
+      return true;
+    }
+    if (state.pending_conversion) return true;
+    auto converted = state.engine.analyzePinyin(state.typed);
+    if (!converted) return false;
+    if (converted->needs_confirmation) {
+#ifdef TIPE_HAS_UNIMETYPE
+      return requestConfirmation(ic, state, std::move(converted->text));
+#else
+      return false;
+#endif
+    }
+    writeConversion(ic, state, *count, std::move(converted->text));
+    return true;
+  }
+
+#ifdef TIPE_HAS_UNIMETYPE
+  bool requestConfirmation(fcitx::InputContext *ic, ContextState &state,
+                           std::string candidate) {
+    if (!instance_ || model_result_.valid()) return false;
+    try {
+      constexpr uint64_t interval = 16000;
+      if (!model_timer_) {
+        model_timer_ = instance_->eventLoop().addTimeEvent(
+            CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC) + interval, 0,
+            [this](fcitx::EventSourceTime *timer, uint64_t) {
+              if (model_result_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+                timer->setNextInterval(interval);
+                timer->setOneShot();
+                return true;
+              }
+              timer->setEnabled(false);
+              finishConfirmation(model_result_.get());
+              return true;
+            });
+      } else {
+        model_timer_->setNextInterval(interval);
+        model_timer_->setOneShot();
+      }
+      model_result_ = std::async(std::launch::async,
+          [port = model_port_, input = state.typed, candidate = std::move(candidate)]() mutable {
+            return tipe::confirmWithUnimeType(port, input, candidate) ? std::move(candidate) : std::string{};
+          });
+    } catch (const std::exception &) {
+      if (model_timer_) model_timer_->setEnabled(false);
+      return false;
+    }
+    model_context_ = ic->uuid();
+    state.pending_conversion = ++model_sequence_;
+    return true;
+  }
+
+  void finishConfirmation(std::string result) {
+    auto *ic = instance_->inputContextManager().findByUUID(model_context_);
+    const auto entry = engines_.find(ic);
+    if (entry == engines_.end() || entry->second.pending_conversion != model_sequence_)
+      return;
+    auto &state = entry->second;
+    state.pending_conversion = 0;
+    if (result.empty() || !ic->hasFocus() || state.engine.mode() != tipe::Mode::English ||
+        ic->capabilityFlags().testAny(fcitx::CapabilityFlag::PasswordOrSensitive) ||
+        !ic->capabilityFlags().test(fcitx::CapabilityFlag::SurroundingText)) return;
+    if (const auto count = matchingSuffix(ic, state))
+      writeConversion(ic, state, *count, std::move(result));
+  }
+
+  unsigned short model_port_{};
+  uint64_t model_sequence_{};
+  fcitx::ICUUID model_context_{};
+  std::future<std::string> model_result_;
+  std::unique_ptr<fcitx::EventSourceTime> model_timer_;
+  fcitx::Instance *instance_{};
+#endif
   std::unordered_map<fcitx::InputContext*,ContextState> engines_;
   bool xim_privacy_logged_{};
   // Declared after engines_ so the watcher is destroyed first; no callback

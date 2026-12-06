@@ -74,6 +74,16 @@ class InstallationTests(unittest.TestCase):
             self.assertTrue(files.uninstall())
             self.assertFalse(self.b.exists())
 
+    def test_upgrade_retires_only_unmodified_owned_files(self):
+        self.a.write_bytes(b"original")
+        with self.manager() as files:
+            files.install([(self.a, b"legacy app", 0o644), (self.b, b"legacy launcher", 0o644)])
+            self.b.write_bytes(b"local launcher customization")
+            files.install([], retire=[self.a, self.b])
+            self.assertEqual(self.a.read_bytes(), b"original")
+            self.assertEqual(self.b.read_bytes(), b"local launcher customization")
+            self.assertEqual([row["path"] for row in files.read()["files"]], [str(self.b)])
+
     def test_atomic_replacement_keeps_open_reader_valid(self):
         self.a.write_bytes(b"old mapped contents")
         with self.a.open("rb") as reader, self.manager() as files:

@@ -34,41 +34,42 @@ def action(*args):
 
 
 def popup(path, capture=None):
-    """Find the actual pane enclosing the single blue candidate selection."""
+    """Find the pane enclosing the actual highlighted candidate."""
     if capture is None:
         subprocess.run(['grim', str(path)], check=True)
     else:
         capture(path)
-    a = np.array(Image.open(path).convert('RGB'))
-    blue = (a[:, :, 0] == 10) & (a[:, :, 1] == 132) & (a[:, :, 2] == 255)
-    ys = np.where(blue.sum(axis=1) >= 12)[0]
-    assert len(ys) >= 10, 'No visible candidate selection'
-    assert len(np.split(ys, np.where(np.diff(ys) > 8)[0]+1)) == 1, 'Multiple candidate panes'
-    y = int(ys[len(ys)//2])
-    xs = np.where(blue[y])[0]
-    run = max(np.split(xs, np.where(np.diff(xs) > 1)[0]+1), key=len)
-    x = int(run[len(run)//2])
-    # Background is translucent near RGB(26,26,28); the hairline boundary
-    # separates it from client and desktop backgrounds. Find its connected
-    # interior, rather than inferring the pane from a mapped surface alone.
-    dark = ((a[:, :, 0] >= 22) & (a[:, :, 0] <= 40) &
-            (a[:, :, 1] >= 22) & (a[:, :, 1] <= 40) &
-            (a[:, :, 2] >= 24) & (a[:, :, 2] <= 44))
-    bx, by = int(run[0]), int(ys[0])
-    for sx, sy in [(bx+10, by-5), (bx-4, y), (int(run[-1])+5, y)]:
-        if not (0 <= sx < a.shape[1] and 0 <= sy < a.shape[0] and dark[sy, sx]):
-            continue
-        mask = Image.fromarray((dark*255).astype('uint8')).copy()
-        ImageDraw.floodfill(mask, (sx, sy), 128, thresh=0)
-        yy, xx = np.where(np.array(mask) == 128)
-        if not len(yy):
-            continue
-        bounds = [int(xx.min())-2, int(yy.min())-2, int(xx.max())+3, int(yy.max())+3]
-        if bounds[0] < run[0] and bounds[2] > run[-1] and bounds[1] < ys[0] and bounds[3] > ys[-1]:
-            assert 0 <= bounds[0] < bounds[2] <= a.shape[1], bounds
-            assert 0 <= bounds[1] < bounds[3] <= a.shape[0], bounds
-            return bounds, (x, y)
-    raise AssertionError('Cannot establish complete candidate pane from screenshot')
+    pixels = np.array(Image.open(path).convert('RGB'))
+    found = []
+    for background, selected in [((21, 21, 21), (53, 53, 53)),
+                                 ((250, 247, 241), (233, 230, 220))]:
+        body = np.all(pixels == background, axis=2)
+        selection = np.all(pixels == selected, axis=2)
+        rows = np.where(selection.sum(axis=1) >= 12)[0]
+        for band in np.split(rows, np.where(np.diff(rows) > 8)[0] + 1):
+            if len(band) < 10:
+                continue
+            y = int(band[len(band) // 2])
+            # Measure the fill near its top edge, above the text and keycap.
+            xs = np.where(selection[band[2]])[0]
+            run = max(np.split(xs, np.where(np.diff(xs) > 1)[0] + 1), key=len)
+            left, right = int(run[0]), int(run[-1])
+            top = int(band[0])
+            for sx, sy in [(left + 10, top - 5), (left - 5, y), (right + 7, y)]:
+                if not (0 <= sx < pixels.shape[1] and 0 <= sy < pixels.shape[0] and body[sy, sx]):
+                    continue
+                mask = Image.fromarray((body * 255).astype('uint8')).copy()
+                ImageDraw.floodfill(mask, (sx, sy), 128, thresh=0)
+                yy, xx = np.where(np.array(mask) == 128)
+                if not len(yy):
+                    continue
+                bounds = [int(xx.min()) - 2, int(yy.min()) - 2,
+                          int(xx.max()) + 3, int(yy.max()) + 3]
+                if bounds[0] < left and bounds[2] > right and bounds[1] < top and bounds[3] > band[-1]:
+                    found.append((bounds, (int(run[len(run) // 2]), y)))
+                    break
+    assert len(found) == 1, f'Expected one visible candidate pane, found {len(found)}'
+    return found[0]
 
 
 READER = '''import codecs,json,os,pathlib,select,socket,sys,termios,tty

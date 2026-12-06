@@ -24,6 +24,7 @@ if [[ "$(git -C "$src_dir" rev-parse HEAD)" != "$commit" ]]; then
 fi
 patch="$root_dir/integration/fcitx5-tipe-painter.patch"
 damage_patch="$root_dir/integration/fcitx5-xim-parent-damage.patch"
+rounded_patch="$root_dir/integration/fcitx5-x11-rounded-popup.patch"
 hover_patch="$root_dir/integration/fcitx5-tipe-pointer-hover.patch"
 first_popup_patch="$root_dir/integration/fcitx5-tipe-xwayland-first-popup.patch"
 # Remove the overlays before checking the context of the base patches.
@@ -32,6 +33,9 @@ if git -C "$src_dir" apply --reverse --check "$first_popup_patch" 2>/dev/null; t
 fi
 if git -C "$src_dir" apply --reverse --check "$hover_patch" 2>/dev/null; then
     git -C "$src_dir" apply --reverse "$hover_patch"
+fi
+if git -C "$src_dir" apply --reverse --check "$rounded_patch" 2>/dev/null; then
+    git -C "$src_dir" apply --reverse "$rounded_patch"
 fi
 # The parent-damage overlay touches the painter patch's context. Temporarily
 # remove only this exact, known overlay when checking/reapplying its base.
@@ -57,6 +61,8 @@ else
     git -C "$src_dir" apply --check "$damage_patch"
     git -C "$src_dir" apply "$damage_patch"
 fi
+git -C "$src_dir" apply --check "$rounded_patch"
+git -C "$src_dir" apply "$rounded_patch"
 git -C "$src_dir" apply --check "$hover_patch"
 git -C "$src_dir" apply "$hover_patch"
 git -C "$src_dir" apply --check "$first_popup_patch"

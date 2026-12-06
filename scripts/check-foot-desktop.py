@@ -30,10 +30,11 @@ try:
  keys('-k','Down');subprocess.run(['grim',str(out/'expanded.png')],check=True)
  keys('-k','Return');keys('-k','Return')
  keys('-d','100','nihao');keys('-k','space');keys('-k','Return')
- keys('-d','100','nihao');keys('-k','Shift_L');keys('-k','Shift_L');keys('-k','space');keys('-k','Return')
+ keys('-d','100','nihao');keys('-k','Shift_L');keys('-k','Shift_L')
+ keys('-d','100','shijie');keys('-k','space');keys('-k','Return')
  keys('-d','100','github');keys('-k','space');keys('-k','Return')
  actual=json.loads(data.read_text())
- expected=['nihao','你好','你好','github']
+ expected=['nihao','你好','nihao世界','github']
  (out/'results.json').write_text(json.dumps(dict(actual=actual,expected=expected,passed=actual==expected),ensure_ascii=False,indent=2))
  assert actual==expected,(actual,expected)
  print('foot: verified 4 input paths')

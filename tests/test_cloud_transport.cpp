@@ -92,10 +92,13 @@ struct TlsMaterial {
     assert(X509_set_version(x509, 2) == 1); ASN1_INTEGER_set(X509_get_serialNumber(x509), 1);
     X509_gmtime_adj(X509_get_notBefore(x509), -60); X509_gmtime_adj(X509_get_notAfter(x509), 3600);
     assert(X509_set_pubkey(x509, pkey) == 1);
-    X509_NAME *name = X509_get_subject_name(x509);
+    X509_NAME *name = X509_NAME_new();
+    assert(name);
     assert(X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC,
                                       reinterpret_cast<const unsigned char *>("localhost"), -1, -1, 0) == 1);
+    assert(X509_set_subject_name(x509, name) == 1);
     assert(X509_set_issuer_name(x509, name) == 1);
+    X509_NAME_free(name);
     X509V3_CTX ext_ctx; X509V3_set_ctx_nodb(&ext_ctx); X509V3_set_ctx(&ext_ctx, x509, x509, nullptr, nullptr, 0);
     X509_EXTENSION *san = X509V3_EXT_conf_nid(nullptr, &ext_ctx, NID_subject_alt_name,
                                                const_cast<char *>("DNS:localhost"));

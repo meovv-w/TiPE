@@ -317,25 +317,25 @@ void Engine::rememberCorrectionOrigin() {
   correction_origin_ = raw_;
   correction_started_ = now_ms();
 }
-bool Engine::english_like()const{
- if(raw_.empty())return false;
+static bool english_like_text(std::string_view text){
+ if(text.empty())return false;
  // Keep URL/path tokens literal from the first reliable prefix.  In
  // particular, `http`/`https` must be recognized before the following `:`
  // arrives; otherwise the punctuation path below would ask the pinyin
  // decoder to commit the protocol as Chinese text.  A leading slash is the
  // corresponding unambiguous signal for absolute filesystem paths.
- std::string lower = raw_;
+ std::string lower(text);
  std::transform(lower.begin(), lower.end(), lower.begin(),
                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
- if (lower.starts_with("http") || raw_.find_first_of("./_-") != std::string::npos)
+ if (lower.starts_with("http") || text.find_first_of("./_-") != std::string::npos)
    return true;
  // The key handler consumes numeric candidate selections before inserting
  // digits. A digit already present in the preedit belongs to a literal token.
- if (lower == "v" || raw_.find_first_of("0123456789") != std::string::npos) return true;
- if(raw_.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")!=std::string::npos)return false;
- if(std::any_of(raw_.begin(),raw_.end(),[](unsigned char ch){return std::isupper(ch);})) return true;
+ if (lower == "v" || text.find_first_of("0123456789") != std::string::npos) return true;
+ if(text.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")!=std::string::npos)return false;
+ if(std::any_of(text.begin(),text.end(),[](unsigned char ch){return std::isupper(ch);})) return true;
  // Recognize English words and identifiers by their complete spelling.
- static const std::unordered_set<std::string> software={
+ static const std::unordered_set<std::string_view> software={
    "github","docker","start","foobar","typescript","javascript","python",
    "discord","terminal","chromium","firefox","telegram","flatpak","kubernetes",
    "localhost","makefile","readme","config","frontend","backend","opensource",
@@ -371,15 +371,15 @@ bool Engine::english_like()const{
    "src","cache","logs","session","jsonl","com","org","net","io","app","example",
    "english","libime","libtipe","cplusplus","static","test"
  };
- if(software.contains(raw_)) return true;
+ if(software.contains(text)) return true;
  // Inflected forms and common derivations are frequent in normal English
  // prose. Match them against the bounded root vocabulary while retaining the
  // conservative pinyin behavior for short/unknown spellings.
- if (raw_.size() >= 5) {
+ if (text.size() >= 5) {
    for (const auto *suffix : {"ing", "ed", "es", "er", "ly", "s", "ment", "ness", "tion", "al"}) {
      const std::string_view tail = suffix;
-     if (raw_.size() <= tail.size()) continue;
-     const std::string root = raw_.substr(0, raw_.size() - tail.size());
+     if (text.size() <= tail.size()) continue;
+     const auto root = text.substr(0, text.size() - tail.size());
      if (software.contains(root) && root.size() >= 4) return true;
    }
  }
@@ -387,6 +387,93 @@ bool Engine::english_like()const{
  // represent several abbreviated syllables, including inside a full spelling.
  return false;
 }
+bool Engine::english_like() const { return english_like_text(raw_); }
+
+std::optional<Engine::PinyinConversion> Engine::analyzePinyin(std::string_view text) const {
+#ifdef TIPE_HAS_LIBIME
+  if (!libime_ime_ || sensitive_ || text.empty() ||
+      text.size() > kConversionLimit) return std::nullopt;
+
+  struct Decoded {
+    std::string text;
+    size_t syllables{};
+  };
+  libime::PinyinContext decoder(libime_ime_.get());
+  const auto decode = [&](std::string_view spelling) -> Decoded {
+    decoder.clear();
+    decoder.type(spelling);
+    std::string letters(spelling);
+    std::erase(letters, '\'');
+    for (const auto &result : decoder.candidates()) {
+      if (result.sentence().empty() ||
+          result.sentence().back()->to()->index() != spelling.size()) continue;
+      auto pinyin = decoder.candidateFullPinyin(result);
+      const size_t syllables = 1 + std::count(pinyin.begin(), pinyin.end(), '\'');
+      std::erase(pinyin, '\'');
+      // LibIME also accepts initials, typos and partially literal paths. The
+      // conversion action requires every typed letter to match full pinyin.
+      if (pinyin == letters) return {result.toString(), syllables};
+    }
+    return {};
+  };
+
+  std::string result, spelling;
+  size_t copied = 0, run_begin = 0, run_end = 0, syllables = 0;
+  size_t pinyin_words = 0;
+  bool has_lowercase_literal = false;
+  bool has_pinyin_signal = false;
+  const auto flush = [&] {
+    if (spelling.empty()) return;
+    const auto decoded = decode(spelling);
+    if (decoded.syllables) {
+      result.append(text.substr(copied, run_begin - copied));
+      result += decoded.text;
+      copied = run_end;
+      syllables += decoded.syllables;
+    }
+    spelling.clear();
+  };
+  static const std::unordered_set<std::string_view> ambiguous_words = {
+      "a", "an", "can", "he", "me", "o", "she", "you"};
+  for (size_t begin = text.find_first_not_of(' '); begin != text.npos;) {
+    const size_t next_space = text.find(' ', begin);
+    const size_t end = next_space == text.npos ? text.size() : next_space;
+    auto word = text.substr(begin, end - begin);
+    const auto last_letter = word.find_last_not_of(",.!?;");
+    if (last_letter != word.npos) word = word.substr(0, last_letter + 1);
+    const size_t word_end = begin + word.size();
+    const bool lowercase = word.find_first_not_of("abcdefghijklmnopqrstuvwxyz'") == word.npos;
+    if (lowercase && !english_like_text(word) && decode(word).syllables) {
+      if (spelling.empty()) run_begin = begin;
+      else spelling += '\'';
+      spelling += word;
+      run_end = word_end;
+      ++pinyin_words;
+      has_pinyin_signal |= !ambiguous_words.contains(word);
+      if (word_end < end) flush();
+    } else {
+      has_lowercase_literal |= lowercase;
+      flush();
+    }
+    begin = text.find_first_not_of(' ', end);
+  }
+  flush();
+  if (!has_pinyin_signal || syllables < 2) return std::nullopt;
+  result.append(text.substr(copied));
+  // A single pinyin-shaped word in a lowercase English phrase is ambiguous.
+  return PinyinConversion{std::move(result), has_lowercase_literal && pinyin_words < 2};
+#else
+  (void)text;
+  return std::nullopt;
+#endif
+}
+
+std::optional<std::string> Engine::convertPinyin(std::string_view text) const {
+  auto result = analyzePinyin(text);
+  if (!result || result->needs_confirmation) return std::nullopt;
+  return std::move(result->text);
+}
+
 std::vector<Candidate> Engine::lookup(const std::string& s) const {
   std::vector<Candidate> out;
   for (size_t length = s.size(); length > 0; --length) {
@@ -1218,7 +1305,8 @@ View Engine::commitLiteral(const std::string& trigger) {
   learnCommit(std::move(event));
   return {raw_,candidates_,cursor_,expanded_,mode_,out,false,preedit_cursor_};
 }
-View Engine::reset(){clearPrefixCache();pending_retained_.clear();++session_; raw_.clear();preedit_cursor_=0;suspended_cursor_=0;correction_origin_.clear();suspended_.clear();committed_.clear();chunks_.clear(); english_touched_=false; literal_token_=false; mode_=Mode::Chinese; continuing_segment_=false;
+View Engine::reset(bool keep_mode){clearPrefixCache();pending_retained_.clear();++session_; raw_.clear();preedit_cursor_=0;suspended_cursor_=0;correction_origin_.clear();suspended_.clear();committed_.clear();chunks_.clear(); english_touched_=false; literal_token_=false; continuing_segment_=false;
+ if (!keep_mode) mode_ = Mode::Chinese;
  // TiPE owns the selection state. The next update synchronizes the retained
  // LibIME spelling before reading its lattice, so reset needs no decode.
  last_event_ms_=last_delete_ms_=0; update();expanded_=false;cursor_=0;page_=0;return {raw_,candidates_,cursor_,expanded_,mode_,{},false,preedit_cursor_};}

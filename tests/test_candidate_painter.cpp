@@ -2,7 +2,6 @@
 #include <cassert>
 #include <algorithm>
 #include <cairo/cairo.h>
-#include <filesystem>
 #include <iostream>
 
 int main() {
@@ -46,22 +45,40 @@ int main() {
   const auto preedit_only = measure(empty, "suspendedpinyin", false, 480, 100);
   assert(preedit_only.width > 100 && preedit_only.preedit_rect.height > 0);
 
-  const int scale = 2;
-  auto *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32,
-                                              expanded.width * scale, expanded.height * scale);
-  auto *cr = cairo_create(surface);
-  tipe::painter::paint(cr, expanded);
-  cairo_surface_flush(surface);
-  assert(cairo_status(cr) == CAIRO_STATUS_SUCCESS);
-  // The unselected panel is dark; the active cell uses the requested blue.
-  const auto *pixels = reinterpret_cast<const unsigned *>(cairo_image_surface_get_data(surface));
-  const int stride = cairo_image_surface_get_stride(surface) / 4;
-  const unsigned background = pixels[expanded.height * stride + 4 * scale];
-  assert(((background >> 16) & 255) < 45 && ((background >> 8) & 255) < 45 && (background & 255) < 45);
-  const auto out = std::filesystem::path("/tmp/tipe-candidate-painter.png");
-  assert(cairo_surface_write_to_png(surface, out.c_str()) == CAIRO_STATUS_SUCCESS);
-  assert(std::filesystem::file_size(out) > 100);
-  cairo_destroy(cr);
-  cairo_surface_destroy(surface);
-  std::cout << "candidate painter measure/paint/hit tests passed: " << out << "\n";
+  using tipe::painter::Theme;
+  struct Appearance {
+    Theme theme;
+    unsigned background, selection;
+    const char *compact_path, *expanded_path;
+  };
+  for (const auto &appearance : {
+      Appearance{Theme::Dark, 0xff151515, 0xff353535,
+                 "/tmp/tipe-dark-compact.png", "/tmp/tipe-candidate-painter.png"},
+      Appearance{Theme::WarmLight, 0xfffaf7f1, 0xffe9e6dc,
+                 "/tmp/tipe-warm-compact.png", "/tmp/tipe-warm-expanded.png"}}) {
+    for (const auto *frame : {&compact, &expanded}) {
+      const int scale = static_cast<int>(frame->scale_factor);
+      auto *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32,
+          frame->width * scale, frame->height * scale);
+      auto *cr = cairo_create(surface);
+      tipe::painter::paint(cr, *frame, appearance.theme);
+      assert(cairo_status(cr) == CAIRO_STATUS_SUCCESS);
+      cairo_surface_flush(surface);
+      const auto *pixels = reinterpret_cast<const unsigned *>(cairo_image_surface_get_data(surface));
+      const int stride = cairo_image_surface_get_stride(surface) / 4;
+      const auto active = std::find_if(frame->layout.cells.begin(), frame->layout.cells.end(),
+          [frame](const auto &cell) { return static_cast<int>(cell.candidate_index) == frame->selected; });
+      assert(active != frame->layout.cells.end());
+      const auto &rect = active->rect;
+      const int x = (rect.x + rect.width / 2) * scale;
+      assert(pixels[stride * ((rect.y + 3) * scale) + x] == appearance.selection);
+      const int panel_x = frame->width * scale / 2;
+      assert(pixels[stride * (2 * scale) + panel_x] == appearance.background);
+      const char *path = frame->expanded ? appearance.expanded_path : appearance.compact_path;
+      assert(cairo_surface_write_to_png(surface, path) == CAIRO_STATUS_SUCCESS);
+      cairo_destroy(cr);
+      cairo_surface_destroy(surface);
+    }
+  }
+  std::cout << "candidate painter measure/paint/hit tests passed\n";
 }

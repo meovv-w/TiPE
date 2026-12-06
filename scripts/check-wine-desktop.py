@@ -114,7 +114,8 @@ try:
   clear();keys('-d','120','nihao');keys('2');check('Chinese choice revokes raw habit','你好')
   time.sleep(.5);clear();keys('-d','120','nihao');keys('-k','space')
  check('Chinese commit','你好')
- clear();keys('-d','120','nihao');keys('-k','Shift_L');keys('-k','Shift_L');keys('-k','space');check('Mode roundtrip','你好')
+ clear();keys('-d','120','nihao');keys('-k','Shift_L');keys('-k','Shift_L')
+ keys('-d','120','shijie');keys('-k','space');check('Mode roundtrip','nihao世界')
  clear();keys('-d','120','github');keys('-k','space');check('English literal','github')
  # Use a spelling absent from earlier fixture runs: an explicit selection
  # can itself train the next run and legitimately change candidate order.

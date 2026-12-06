@@ -68,7 +68,7 @@ GTK3 还需要安装器生成的 `GTK_IM_MODULE_FILE` 缓存，`GTK_PATH` 本身
 
 安装器保存现有 `fcitx5.service` 的专用 drop-in，让服务下次登录继续加载 TiPE。无此用户服务的桌面应使用 `scripts/run-user-fcitx.sh` 启动，并在自己的启动管理方式中引用它；安装器不会猜测或修改 niri 启动配置。
 
-确认是否选中：`fcitx5-remote -n` 应返回 `tipe`。打开控制中心：`~/.local/bin/tipe-control`。
+确认是否选中：`fcitx5-remote -n` 应返回 `tipe`。运行 `~/.local/bin/tipe help` 查看设置命令。
 
 ## 恢复与卸载
 
@@ -77,7 +77,7 @@ GTK3 还需要安装器生成的 `GTK_IM_MODULE_FILE` 缓存，`GTK_PATH` 本身
 ./scripts/uninstall-user.sh
 ```
 
-卸载在线移除 TiPE 输入法条目，保留其他输入法。文件按安装清单恢复或删除，用户后续修改和原备份会保留并报告冲突。学习数据、导出文件和 profile 备份默认保留；删除学习数据请使用控制中心“清空”。
+卸载在线移除 TiPE 输入法条目，保留其他输入法。文件按安装清单恢复或删除，用户后续修改和原备份会保留并报告冲突。学习数据、导出文件和 profile 备份默认保留；如需删除学习数据，可在卸载前运行 `tipe learning clear`。
 
 不要在运行中的 Fcitx 外部直接编辑 profile。`enable-user.sh` / `disable-user.sh` 是停 daemon 后才使用的底层命令，日常使用启用脚本即可。
 

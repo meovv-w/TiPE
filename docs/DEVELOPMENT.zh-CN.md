@@ -10,7 +10,7 @@ TiPE 是本地优先的中文拼音输入法。核心状态机与 fcitx5 适配�
 
 按用户2026-10-23确认的范围，交付已完成。实体 niri 多屏与 Discord 登录聊天不再作为验收条件，仍明确记录为未验证。详情见 [交付说明](DELIVERY.zh-CN.md) 和 [验收状态](ACCEPTANCE.md)。
 
-已提供 `libtipe.so` fcitx5 输入法插件、`tipe-demo` 无桌面演示、`tipe-control` 简洁监督窗口和 `tipe-diagnose` 性能诊断。TiPE 自绘候选条默认是紧凑单行，方向键或 Tab 后展开可移动网格；GTK、Qt 和带补丁的 classicui 使用黑色候选窗，展开时保持紧凑条的列数、各列宽度和窗口宽度，只向下增加候选行；`scripts/run-user-fcitx.sh` 默认启用 `TIPE_CLASSIC_GRID=1`，未安装补丁时退回 Fcitx 自带布局。`scripts/install-user.sh` 会安装随项目附带的 MacOS-Dark 深灰圆角主题；已有明确 Theme 配置时会保留用户选择。紧凑态每页 10 个候选，展开态每页最多 40 个；数字 `1` 到 `9` 和 `0` 选择当前高亮所在十项组内的候选，只有这一组显示编号，支持 PageUp/PageDown、Home/End 和 Shift+Tab 收起。拼音 preedit 另有独立 UTF-8 编辑光标，左右/Home/End 可移动，Backspace/Delete 在光标位置编辑，继续输入会插入当前位置；核心也统一接受常见 GTK/Qt/X11 按键别名（如 `Backspace`、`Escape`、`Return`、`KP_Enter`、`Page_Up` 和 `ISO_Left_Tab`）。`candidate_grid` 模块提供动态行列、命中和翻页布局；`candidate_painter` 使用 Pango/Cairo 实际字体测量绘制紧凑/展开网格、HiDPI、选中高亮和鼠标命中，并有独立渲染回归。另提供独立公共 API `tipe-ui` addon：显式设置 `TIPE_UI_SNAPSHOT_DIR` 或 `TIPE_UI_EVENT_LOG` 时输出 HiDPI PNG/JSONL 诊断结果；设置 `TIPE_UI_X11=1` 且 X11/XWayland 可用时，会启用 override-redirect popup、光标矩形定位和边缘避让，并提供鼠标候选命中处理。缺少 DISPLAY 或连接失败时 `available=false`，标准 InputPanel 作为 fallback；当前 smoke 只验证连接、加载和安全卸载，未验证真实鼠标点击。GTK/Qt 的客户端 popup 及原生 text-input 的 classicui popup 已接入同一绘制器；独立诊断用 tipe-ui 的公开 API 不具备原生 popup 工厂。
+已提供 `libtipe.so` fcitx5 输入法插件、`tipe-demo` 无桌面演示、`tipe` 命令行设置工具和 `tipe-diagnose` 性能诊断。TiPE 自绘候选条默认是紧凑单行，方向键或 Tab 后展开可移动网格；GTK、Qt 和带补丁的 classicui 默认使用黑色候选窗，展开时保持紧凑条的列数、各列宽度和窗口宽度，只向下增加候选行；`scripts/run-user-fcitx.sh` 默认启用 `TIPE_CLASSIC_GRID=1`，未安装补丁时退回 Fcitx 自带布局。`scripts/install-user.sh` 会安装随项目附带的 MacOS-Dark 深灰圆角主题；已有明确 Theme 配置时会保留用户选择。紧凑态每页 10 个候选，展开态每页最多 40 个；数字 `1` 到 `9` 和 `0` 选择当前高亮所在十项组内的候选，只有这一组显示编号，支持 PageUp/PageDown、Home/End 和 Shift+Tab 收起。拼音 preedit 另有独立 UTF-8 编辑光标，左右/Home/End 可移动，Backspace/Delete 在光标位置编辑，继续输入会插入当前位置；核心也统一接受常见 GTK/Qt/X11 按键别名（如 `Backspace`、`Escape`、`Return`、`KP_Enter`、`Page_Up` 和 `ISO_Left_Tab`）。`candidate_grid` 模块提供动态行列、命中和翻页布局；`candidate_painter` 使用 Pango/Cairo 实际字体测量绘制紧凑/展开网格、HiDPI、选中高亮和鼠标命中，并有独立渲染回归。另提供独立公共 API `tipe-ui` addon：显式设置 `TIPE_UI_SNAPSHOT_DIR` 或 `TIPE_UI_EVENT_LOG` 时输出 HiDPI PNG/JSONL 诊断结果；设置 `TIPE_UI_X11=1` 且 X11/XWayland 可用时，会启用 override-redirect popup、光标矩形定位和边缘避让，并提供鼠标候选命中处理。缺少 DISPLAY 或连接失败时 `available=false`，标准 InputPanel 作为 fallback；当前 smoke 只验证连接、加载和安全卸载，未验证真实鼠标点击。GTK/Qt 的客户端 popup 及原生 text-input 的 classicui popup 已接入同一绘制器；独立诊断用 tipe-ui 的公开 API 不具备原生 popup 工厂。
 
 ## 构建与测试
 
@@ -24,20 +24,6 @@ ctest --test-dir build --output-on-failure
 ./scripts/install-preview.sh build
 ./scripts/install-user.sh build
 ```
-
-控制中心的实际 Qt 窗口截图可独立复现，不读取个人学习记录：
-
-```bash
-cmake --build build --target tipe-control-window-tests
-QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=2 \
-  TIPE_CONTROL_CAPTURE_DIR=build/control-capture ./build/tipe-control-window-tests
-python3 scripts/render-readme-assets.py --control-captures build/control-capture
-```
-
-设置 `TIPE_CONTROL_LARGE_FONT=1` 可检查大字体；窗口测试也会检查 480×580
-窄窗口下三个页面的滚动与设置按钮可达性。截图来自独立测试数据，不能代替真实
-桌面合成器的显示检查。2026-10-26 的结果见
-[界面验证记录](evidence/2026-10-26/control-redesign-results.json)。
 
 候选方向键回归可在隔离的 niri 桌面运行：
 `python3 scripts/check-niri-isolated.py --matrix arrows --frontends gtk qt browser --scales 1`。
@@ -98,7 +84,7 @@ GTK/Qt 的 `IM_MODULE=fcitx` 使用客户端自绘 Wayland popup；`tipe-client-
 
 ## 学习与隐私
 
-默认只保存本地事件计数和用户明确提交的短文本；队列有界，文件写入使用 `.tmp` 后原子替换。状态位于 `$XDG_STATE_HOME/tipe`（未设置时为 `~/.local/state/tipe`），控制中心可暂停/恢复、关闭/开启学习、清空、导出和回滚。云端增强默认关闭；只有同时设置 `TIPE_CLOUD_ENABLED=1`、`TIPE_CLOUD_CONSENT=1` 和 `TIPE_CLOUD_ENDPOINT=https://...` 才会启用 `CloudWorker`。它只接收提交/选词语义事件，使用独立有界队列、5 秒成功请求间隔、取消和指数退避，网络请求永远不在按键线程执行。API key 可通过 `TIPE_CLOUD_API_KEY` 指向权限为 0600 的文件，CA 可通过 `TIPE_CLOUD_CA` 指定；后台状态写入 `cloud.state`，控制中心会显示发送、失败和重试计数。基础词库与个人偏好保持独立，重复三次以上的精确个人词才会对同一拼音/场景加入候选；不会改写基础词库。纠错覆盖漏字、多字、替换和相邻字母颠倒：同一场景需至少 6 次支持、3 种修正拼音及不低于 0.8 的竞争证据置信度，只在 LibIME 仅返回原文时介入。推断结果不反过来训练自身。原文提交习惯仅按同一拼写和应用学习，原文优先时保留中文候选，明确选择中文可撤销该偏好。
+默认只保存本地事件计数和用户明确提交的短文本；队列有界，文件写入使用 `.tmp` 后原子替换。状态位于 `$XDG_STATE_HOME/tipe`（未设置时为 `~/.local/state/tipe`），`tipe learning` 可暂停、恢复、关闭、开启、清空、导出和回滚。云端增强默认关闭；只有同时设置 `TIPE_CLOUD_ENABLED=1`、`TIPE_CLOUD_CONSENT=1` 和 `TIPE_CLOUD_ENDPOINT=https://...` 才会启用 `CloudWorker`。它只接收提交/选词语义事件，使用独立有界队列、5 秒成功请求间隔、取消和指数退避，网络请求永远不在按键线程执行。API key 可通过 `TIPE_CLOUD_API_KEY` 指向权限为 0600 的文件，CA 可通过 `TIPE_CLOUD_CA` 指定；后台状态写入 `cloud.state`，`tipe status` 会返回发送、失败和重试计数。基础词库与个人偏好保持独立，重复三次以上的精确个人词才会对同一拼音/场景加入候选；不会改写基础词库。纠错覆盖漏字、多字、替换和相邻字母颠倒：同一场景需至少 6 次支持、3 种修正拼音及不低于 0.8 的竞争证据置信度，只在 LibIME 仅返回原文时介入。推断结果不反过来训练自身。原文提交习惯仅按同一拼写和应用学习，原文优先时保留中文候选，明确选择中文可撤销该偏好。
 
 资源边界已有窄范围证据：`tipe-learning-tests` 向一个临时状态目录连续推送 12000 个不同拼音，确认事件队列最多 2048 项、模型最多 4096 条、当前 regular-file 总量低于 8 MiB，并核对目录扫描值与 `disk_bytes()` 相等。`tipe-resource-stress-tests` 会持续分批推送事件、反复发布模型并在运行期间采样队列、模型条目、目录大小、`/proc` VmRSS 和 CPU/wall；默认 CTest 运行 120 轮，脚本可用 `TIPE_RESOURCE_STRESS_ROUNDS`、`TIPE_RESOURCE_STRESS_EVENTS`、`TIPE_RESOURCE_STRESS_PAUSE_MS` 延长 soak（例如 `TIPE_RESOURCE_STRESS_ROUNDS=600 scripts/run-resource-stress.sh build`）。当前实现的硬回归边界为队列 2048、模型 4096、regular-file 总量 8 MiB、采样 RSS 256 MiB；学习线程按每批实际 CPU 时间等长让出，回归测试要求 worker duty 不超过 75%。`tipe-diagnose` 的 RSS/CPU 仍是单进程样本；故障注入不等同物理断电，资源测量只代表所列采样负载。
 

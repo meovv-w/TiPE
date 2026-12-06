@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 from owned_files import OwnedFiles
-from user_installation import STATE, allowed_core, dedicated_core, plan_core, reload_user_units
+from user_installation import STATE, allowed_core, dedicated_core, plan_core, reload_user_units, retired_core
 
 
 def main():
@@ -23,7 +23,7 @@ def main():
             print(f"安装：{target} ({len(data)} bytes, {mode:o})")
         return 0
     with OwnedFiles(STATE / "installation", allowed_core()) as files:
-        files.install(entries, adopt_equal=dedicated_core())
+        files.install(entries, adopt_equal=dedicated_core(), retire=retired_core())
     reload_user_units()
     print("TiPE 已原子安装；安装清单和原文件备份已保存。未修改 profile，未重启桌面程序。")
     print("启用/重启：scripts/activate-user.sh；卸载：scripts/uninstall-user.sh（默认保留学习数据）。")
