@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <exception>
+#include <iterator>
 #include <thread>
 #include <cctype>
 #include <cstdlib>
@@ -507,6 +508,12 @@ void Engine::update(bool reset_page) {
                              static_cast<int>(1000 * r.score()), consumed});
     }
     libime_ctx_->setCursor(decoded.size());
+    if (word && !windowed) {
+      auto alternate = splitPinyinReadings(raw_, candidates_, libime_ime_.get());
+      if (!alternate.empty())
+        candidates_.insert(candidates_.begin() + 1, std::make_move_iterator(alternate.begin()),
+                           std::make_move_iterator(alternate.end()));
+    }
   } else {
     // Compile-time LibIME support does not imply that its runtime package is
     // present. Keep exactly the same bounded fallback used by no-LibIME

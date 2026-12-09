@@ -1,6 +1,7 @@
 #include "quality_fixture.hpp"
 #include "tipe/core.hpp"
 #include "base_language_model.hpp"
+#include "mixed_decoder.hpp"
 
 #include <libime/core/userlanguagemodel.h>
 #include <libime/pinyin/pinyindictionary.h>
@@ -96,7 +97,13 @@ void empty_history_equivalence(const std::vector<Row> &rows) {
       original_scores.push_back(candidate.score());
       if(expected.size()==256)break;
     }
-    assert(view.candidates.size()==expected.size());
+    const auto splits = tipe::splitPinyinReadings(engine.raw(), expected, original.ime.get());
+    assert(view.candidates.size()==expected.size()+splits.size());
+    if (!splits.empty()) {
+      const auto begin = view.candidates.begin()+1;
+      assert(std::equal(splits.begin(), splits.end(), begin));
+      view.candidates.erase(begin, begin+splits.size());
+    }
     // Native LibIME sorts by score without a tie-breaker: two untouched
     // instances can order e.g. 你好命/你好忙 differently at exactly -17.5681915.
     // Compare permutations only inside exact native float ties; all other

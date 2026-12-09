@@ -1,4 +1,5 @@
 #include "tipe/core.hpp"
+#include <algorithm>
 #include <cassert>
 #include <iostream>
 #include <thread>
@@ -189,6 +190,34 @@ int main(){using namespace tipe; compact_arrow_regression(); retained_result_reg
  v=e.key("Space"); assert(v.commit=="你" && v.preedit=="hao" && e.raw()=="hao");
  v=e.key("ShiftTab"); assert(!v.expanded);
  if (e.decoderBackend() == DecoderBackend::LibIME) {
+   // Alternate boundaries must contribute whole words to an unseparated
+   // spelling without replacing its ordinary single-syllable reading.
+   struct AmbiguousSpelling { std::string_view raw, pinyin, word; };
+   for (const auto &[raw, pinyin, word] : {
+       AmbiguousSpelling{"tuan", "tu'an", "图案"}, {"xian", "xi'an", "西安"},
+       {"tian", "ti'an", "提案"}, {"lian", "li'an", "立案"},
+       {"kuai", "ku'ai", "酷爱"}, {"qie", "qi'e", "企鹅"}}) {
+     e.reset();
+     for (char c : raw) v = e.key(std::string(1, c));
+     assert(!v.candidates.empty() && v.candidates.front().pinyin == raw);
+     const auto end = v.candidates.begin() + std::min<size_t>(10, v.candidates.size());
+     const auto match = std::find_if(v.candidates.begin(), end, [&](const Candidate &candidate) {
+       return candidate.text == word && candidate.pinyin == pinyin && candidate.consumed == raw.size();
+     });
+     assert(match != end);
+     const auto selected = e.select(match - v.candidates.begin());
+     assert(selected.commit == word && selected.preedit.empty());
+   }
+   e.reset();
+   for (char c : std::string_view("tu'an")) v = e.key(std::string(1, c));
+   assert(!v.candidates.empty() && v.candidates.front().text == "图案");
+   assert(e.key("Space").commit == "图案");
+   e.reset();
+   constexpr std::string_view sentence = "shejituan";
+   for (char c : sentence) v = e.key(std::string(1, c));
+   assert(std::any_of(v.candidates.begin(), v.candidates.end(), [&](const Candidate &candidate) {
+     return candidate.text == "设计图案" && candidate.consumed == sentence.size();
+   }));
    // Explicit conversion uses verified full pinyin and keeps English spans.
    assert(e.convertPinyin("wo jintian wanshang ba API notes fa gei ni") ==
           "我今天晚上把 API notes 发给你");

@@ -4,6 +4,7 @@
 #include <fstream>
 #include <cmath>
 #include <map>
+#include <optional>
 #include <tuple>
 #include <set>
 #include <unordered_set>
@@ -324,6 +325,57 @@ void prepareMixedDecoder() {
   (void)englishDictionary();
   (void)syllables();
 }
+
+#ifdef TIPE_HAS_LIBIME
+std::vector<Candidate> splitPinyinReadings(std::string_view raw, const std::vector<Candidate> &native,
+                                          libime::PinyinIME *ime) {
+  if (raw.size() < 3 || native.empty() || native.front().consumed != raw.size()) return {};
+  const auto &pinyin = native.front().pinyin;
+  auto joined = pinyin;
+  std::erase(joined, '\'');
+  if (joined != raw) return {};
+
+  // Try a few explicit splits independently. Enabling all splits in the
+  // main lattice makes repeated ambiguous syllables multiply its paths.
+  const auto &splits = libime::getInnerSegment();
+  std::optional<libime::PinyinContext> decoder;
+  std::vector<Candidate> alternatives;
+  size_t attempts = 0;
+  for (size_t begin = 0; begin < pinyin.size() && attempts < 3;) {
+    const auto separator = pinyin.find('\'', begin);
+    const size_t end = separator == pinyin.npos ? pinyin.size() : separator;
+    const auto split = splits.find(pinyin.substr(begin, end - begin));
+    if (split != splits.end() && syllables().contains(split->second.first) &&
+        syllables().contains(split->second.second)) {
+      ++attempts;
+      std::string spelling = pinyin;
+      const size_t boundary = begin + split->second.first.size();
+      spelling.insert(boundary, 1, '\'');
+      if (decoder) decoder->clear();
+      else decoder.emplace(ime);
+      decoder->type(spelling);
+      for (const auto &result : decoder->candidates()) {
+        if (result.sentence().empty() || result.sentence().back()->to()->index() != spelling.size() ||
+            decoder->candidateFullPinyin(result) != spelling) continue;
+        // A dictionary word must span the new boundary. Arbitrary adjacent
+        // characters such as ba'o should not displace normal bao candidates.
+        if (std::none_of(result.sentence().begin(), result.sentence().end(), [&](const auto *word) {
+              return word->from()->index() < boundary && word->to()->index() > boundary + 1;
+            })) continue;
+        auto text = result.toString();
+        const auto same = [&](const Candidate &c) { return c.consumed == raw.size() && c.text == text; };
+        if (std::none_of(native.begin(), native.end(), same) &&
+            std::none_of(alternatives.begin(), alternatives.end(), same))
+          alternatives.push_back({std::move(text), std::move(spelling),
+                                  static_cast<int>(1000 * result.score()), raw.size()});
+        break;
+      }
+    }
+    begin = end + 1;
+  }
+  return alternatives;
+}
+#endif
 
 bool rankMixedReadings(const std::string &raw, std::vector<Candidate> &native,
                        std::string_view previous, bool expanded, libime::PinyinIME *ime) {
