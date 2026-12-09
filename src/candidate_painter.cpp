@@ -42,8 +42,18 @@ Theme current_theme() {
 }
 
 struct LayoutHandle {
-  PangoLayout *value{};
-  ~LayoutHandle() { if (value) g_object_unref(value); }
+  PangoLayout *value;
+  LayoutHandle() {
+    // Shape in logical pixels for both measurement and painting. A scaled
+    // Cairo context rounds glyph advances differently at each device scale.
+    auto *context = pango_font_map_create_context(pango_cairo_font_map_get_default());
+    value = pango_layout_new(context);
+    g_object_unref(context);
+    pango_layout_set_single_paragraph_mode(value, true);
+  }
+  ~LayoutHandle() { g_object_unref(value); }
+  LayoutHandle(const LayoutHandle &) = delete;
+  LayoutHandle &operator=(const LayoutHandle &) = delete;
 };
 
 PangoFontDescription *font(int pixels) {
@@ -55,16 +65,12 @@ PangoFontDescription *font(int pixels) {
 }
 
 struct Measurer {
-  cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
-  cairo_t *cr = cairo_create(surface);
-  LayoutHandle layout{pango_cairo_create_layout(cr)};
+  LayoutHandle layout;
   explicit Measurer(int pixels) {
     auto *d = font(pixels);
     pango_layout_set_font_description(layout.value, d);
     pango_font_description_free(d);
-    pango_layout_set_single_paragraph_mode(layout.value, true);
   }
-  ~Measurer() { cairo_destroy(cr); cairo_surface_destroy(surface); }
   int width(const std::string &text) {
     pango_layout_set_text(layout.value, text.c_str(), static_cast<int>(text.size()));
     int w = 0, h = 0;
@@ -100,15 +106,14 @@ void draw_text(cairo_t *cr, const std::string &text, const grid::Rect &rect,
                int pixels, bool ellipsize, unsigned color,
                PangoAlignment alignment = PANGO_ALIGN_LEFT) {
   if (rect.width <= 0 || rect.height <= 0) return;
-  LayoutHandle l{pango_cairo_create_layout(cr)};
+  LayoutHandle l;
   pango_layout_set_text(l.value, text.c_str(), static_cast<int>(text.size()));
   auto *d = font(pixels);
   pango_layout_set_font_description(l.value, d);
   pango_font_description_free(d);
-  pango_layout_set_single_paragraph_mode(l.value, true);
   pango_layout_set_alignment(l.value, alignment);
   pango_layout_set_width(l.value, rect.width * PANGO_SCALE);
-  pango_layout_set_height(l.value, rect.height * PANGO_SCALE);
+  pango_layout_set_height(l.value, -1);
   pango_layout_set_ellipsize(l.value,
       ellipsize ? PANGO_ELLIPSIZE_END : PANGO_ELLIPSIZE_NONE);
   int tw = 0, th = 0;

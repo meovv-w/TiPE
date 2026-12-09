@@ -2,11 +2,38 @@
 #include <cassert>
 #include <algorithm>
 #include <cairo/cairo.h>
+#include <cmath>
 #include <iostream>
+
+static std::vector<unsigned char> render(const tipe::painter::Frame &frame) {
+  auto *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32,
+      std::ceil(frame.width * frame.scale_factor), std::ceil(frame.height * frame.scale_factor));
+  auto *cr = cairo_create(surface);
+  tipe::painter::paint(cr, frame, tipe::painter::Theme::Dark);
+  cairo_surface_flush(surface);
+  auto *data = cairo_image_surface_get_data(surface);
+  std::vector<unsigned char> pixels(data, data +
+      cairo_image_surface_get_stride(surface) * cairo_image_surface_get_height(surface));
+  cairo_destroy(cr);
+  cairo_surface_destroy(surface);
+  return pixels;
+}
 
 int main() {
   using tipe::grid::Candidate;
   using tipe::painter::measure;
+  for (double scale : {1.0, 1.25, 1.5, 2.0}) {
+    const std::vector<std::string> mixed{"ok了", "ok里", "ok来"};
+    auto frame = measure(mixed, "okl", false, 480, 100, 0, 0, 16, scale);
+    assert(frame.layout.cells.size() == mixed.size());
+    const auto actual = render(frame);
+    // Extra room must not reveal a missing suffix or change its baseline.
+    for (auto &cell : frame.layout.cells) {
+      assert(!cell.elide);
+      cell.text_rect.width += 16;
+    }
+    assert(actual == render(frame));
+  }
   std::vector<Candidate> candidates = {
       {"你", 0}, {"你好", 0}, {"这是一个很长的候选文本", 0}, {"测试", 0},
       {"输入法", 0}, {"候选", 0}, {"窗口", 0}, {"布局", 0}, {"中文", 0}, {"拼音", 0},
