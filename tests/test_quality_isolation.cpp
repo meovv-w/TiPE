@@ -1,3 +1,4 @@
+#include "quality_fixture.hpp"
 #include "tipe/core.hpp"
 #include <libime/core/userlanguagemodel.h>
 #include <libime/pinyin/pinyindictionary.h>
@@ -13,17 +14,6 @@
 #include <vector>
 
 namespace {
-struct Row { std::string raw, expected; };
-std::vector<Row> rows() {
-  std::vector<Row> out; std::ifstream file(std::string(TIPE_QUALITY_DATA_DIR) + "/quality-isolation.tsv"); assert(file);
-  std::string line;
-  while (std::getline(file, line)) {
-    if (line.empty() || line[0] == '#') continue;
-    const auto tab = line.find('\t'); assert(tab != std::string::npos);
-    out.push_back({line.substr(0, tab), line.substr(tab + 1)});
-  }
-  assert(out.size() >= 60); return out;
-}
 struct Baseline {
   std::unique_ptr<libime::PinyinIME> ime; std::unique_ptr<libime::PinyinContext> context;
   Baseline() {
@@ -59,7 +49,9 @@ void unrelated(tipe::Learner &learner) {
 } // namespace
 
 int main() {
-  const auto corpus = rows(); Baseline baseline;
+  const auto corpus = tipe::test::read_rows("quality-isolation.tsv");
+  assert(corpus.size() >= 60);
+  Baseline baseline;
   for (const auto &row : corpus) assert(baseline.first(row.raw) == row.expected);
   const std::string dir = "/tmp/tipe-quality-isolation-" + std::to_string(static_cast<long long>(::getpid()));
   std::filesystem::remove_all(dir);

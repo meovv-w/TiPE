@@ -1,3 +1,4 @@
+#include "quality_fixture.hpp"
 #include "tipe/core.hpp"
 #include "base_language_model.hpp"
 
@@ -17,22 +18,8 @@
 #include <vector>
 
 namespace {
-struct Row { std::string raw, expected; };
-
-std::vector<Row> read_rows(const std::string &filename="quality.tsv") {
-  std::vector<Row> rows;
-  std::ifstream f(std::string(TIPE_QUALITY_DATA_DIR) + "/"+filename);
-  assert(f && "quality corpus is part of the source tree");
-  std::string line;
-  while (std::getline(f, line)) {
-    if (line.empty() || line[0] == '#') continue;
-    const auto tab = line.find('\t');
-    assert(tab != std::string::npos);
-    rows.push_back({line.substr(0, tab), line.substr(tab + 1)});
-  }
-  assert(!rows.empty());
-  return rows;
-}
+using tipe::test::Row;
+using tipe::test::read_rows;
 
 std::string type(tipe::Engine &e, const std::string &raw) {
   for (char c : raw) e.key(std::string(1, c));
@@ -122,6 +109,29 @@ void empty_history_equivalence(const std::vector<Row> &rows) {
       while(end<expected.size() && original_scores[end]==original_scores[begin])++end;
       std::sort(expected.begin()+begin,expected.begin()+end,identity);
       std::sort(view.candidates.begin()+begin,view.candidates.begin()+end,identity);
+      // If the native N-best cutoff bisects a tie, independent decoders
+      // may retain different members of that tie. Verify the actual members
+      // against a wider native decode at the identical unrounded score.
+      if (begin < original.ime->nbest() && end >= original.ime->nbest() &&
+          end - begin > 1 && !std::equal(expected.begin()+begin, expected.begin()+end,
+                                         view.candidates.begin()+begin)) {
+        BaseDecoder wider;
+        wider.ime->setNBest(128);
+        wider.context->type(engine.raw());
+        for (size_t i = begin; i < end; ++i) {
+          const auto &actual = view.candidates[i];
+          assert(i == begin || actual != view.candidates[i-1]);
+          const auto &all = wider.context->candidates();
+          assert(std::any_of(all.begin(), all.end(), [&](const auto &entry) {
+            return !entry.sentence().empty() && entry.score() == original_scores[i] &&
+                   actual.score == static_cast<int>(1000 * entry.score()) &&
+                   entry.sentence().back()->to()->index() == actual.consumed &&
+                   entry.toString() == actual.text &&
+                   wider.context->candidateFullPinyin(entry) == actual.pinyin;
+          }));
+          expected[i] = actual;
+        }
+      }
       begin=end;
     }
     for(size_t i=0;i<expected.size();++i) {

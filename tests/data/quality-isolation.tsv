@@ -1,3 +1,4 @@
+# Optional third column is the first candidate with the 38b9ca9a / 3588b394 dictionary and model.
 # TiPE baseline isolation corpus v1
 # Generated against LibIME sc.dict sha256=e82c66be594be96ab19b63dc007e49b625a28f4ddd59adb508cf931decf7a281
 # and /usr/lib64/libime/zh_CN.lm sha256=3581f6a5547e1c1dbc4908c9fd915dbc36a4963ad34f8e26d7641c68d009d44b.
@@ -5,7 +6,7 @@
 # work/technology, places, settings/actions, ambiguity/multi-character segmentation.
 # everyday/time
 nihao	你好
-nizaiganshenme	你再干什么
+nizaiganshenme	你再干什么	你在干什么
 woxiangzhidao	我想知道
 nihaoma	你好吗
 jintian	今天
@@ -13,7 +14,7 @@ mingtian	明天
 zuotian	昨天
 xianzai	现在
 shanggeyue	上个月
-xiagexingqi	下个性其
+xiagexingqi	下个性其	下个星期
 ershi	二十
 ershisan	二十三
 wanshang	晚上

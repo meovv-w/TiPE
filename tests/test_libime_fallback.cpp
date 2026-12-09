@@ -16,6 +16,8 @@ void verify_fallback(tipe::Engine &engine) {
   // optional package data is absent.
   assert(view.commit == "你好");
   assert(view.preedit.empty());
+  for (char c : std::string("okl")) engine.key(std::string(1, c));
+  assert(engine.key("Space").commit == "ok了");
 }
 }
 

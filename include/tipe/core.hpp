@@ -139,6 +139,7 @@ class Engine {
     prefix_cache_input_.clear();prefix_cache_base_.clear();prefix_cache_expanded_.clear();
   }
   void update(bool reset_page = true); void refreshCandidates(); void addPrefixCandidates(); bool english_like() const; std::vector<Candidate> lookup(const std::string&) const;
+  bool literal_reading_{};
   void addLearnedPrefixCandidates();
   View acceptCandidate(size_t index, const std::string& trigger);
   View commitWithKey(const std::string& trigger);

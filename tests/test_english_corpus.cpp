@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include <array>
+#include <algorithm>
 
 namespace {
 using tipe::Engine;
@@ -144,6 +145,35 @@ int main() {
   for (const char *a : initials) for (const char *b : initials) {
     std::string token = std::string(a) + b;
     expect_pinyin(e, token, errors); ++pinyin_count;
+  }
+
+  if (e.decoderBackend() == tipe::DecoderBackend::LibIME) {
+    for (const auto &[raw, expected] : {
+        std::pair{"baocunpdf", "保存pdf"}, std::pair{"niyongwifima", "你用wifi吗"},
+        std::pair{"xiugaipdfwenjian", "修改pdf文件"}, std::pair{"kaidockerhegithub", "开docker和github"},
+        std::pair{"xiazaiZorvex", "下载Zorvex"}, std::pair{"dakaiFirefox", "打开Firefox"},
+        std::pair{"gongz", "工作"}}) {
+      e.reset();
+      const auto view = type_token(e, raw);
+      assert(!view.candidates.empty() && view.candidates.front().text == expected);
+      assert(e.key("Space").commit == expected && e.raw().empty());
+    }
+    // A lowercase name without dictionary evidence is ambiguous. It must
+    // stay selectable as a span and as the entire original spelling.
+    e.reset();
+    const auto unknown = type_token(e, "projexle");
+    auto option = std::find_if(unknown.candidates.begin(), unknown.candidates.end(),
+        [](const tipe::Candidate &c) { return c.text == "projex了"; });
+    assert(option != unknown.candidates.end() && option - unknown.candidates.begin() < 10);
+    assert(e.select(option - unknown.candidates.begin()).commit == "projex了");
+    e.reset();
+    type_token(e, "projexle");
+    assert(e.key("Enter").commit == "projexle");
+    e.reset();
+    type_token(e, "github");
+    const auto expanded = e.key("Tab");
+    assert(expanded.candidates.size() > 1 && expanded.candidates.front().text == "github");
+    assert(e.key("Space").commit == "github");
   }
 
   std::cout << "english-corpus: english=" << english_count << " code=" << code_count

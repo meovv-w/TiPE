@@ -1,4 +1,5 @@
 #include "tipe/core.hpp"
+#include "mixed_decoder.hpp"
 #include "tipe/candidate_grid.hpp"
 #include <algorithm>
 #ifdef TIPE_HAS_PANGO_METRICS
@@ -268,13 +269,9 @@ static std::shared_ptr<libime::PinyinIME> shared_libime_data(const LibimeRuntime
 }
 #endif
 
-static const std::unordered_map<std::string,std::vector<std::pair<std::string,int>>> dict={
- {"ni",{{"你",100},{"尼",20},{"拟",10}}},{"hao",{{"好",100},{"号",30},{"浩",20}}},{"nihao",{{"你好",200}}},
- {"wo",{{"我",100},{"握",20},{"窝",10}}},{"c",{{"操",80},{"才",40},{"从",30}}},{"shi",{{"是",120},{"时",80},{"事",60},{"市",40}}},{"jie",{{"界",80},{"解",70}}},
- {"zhongguo",{{"中国",220}}},{"zaijian",{{"再见",180}}},{"de",{{"的",160},{"得",80},{"地",70}}}
-};
 static std::atomic<uint64_t> next_engine_id{1};
 void Engine::prepareDecoder() {
+  prepareMixedDecoder();
 #ifdef TIPE_HAS_LIBIME
   try {if(const auto data=discover_libime_data())shared_libime_data(*data);} catch (...) {}
 #endif
@@ -334,60 +331,9 @@ static bool english_like_text(std::string_view text){
  if (lower == "v" || text.find_first_of("0123456789") != std::string::npos) return true;
  if(text.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")!=std::string::npos)return false;
  if(std::any_of(text.begin(),text.end(),[](unsigned char ch){return std::isupper(ch);})) return true;
- // Recognize English words and identifiers by their complete spelling.
- static const std::unordered_set<std::string_view> software={
-   "github","docker","start","foobar","typescript","javascript","python",
-   "discord","terminal","chromium","firefox","telegram","flatpak","kubernetes",
-   "localhost","makefile","readme","config","frontend","backend","opensource",
-   "commit","pull","request","browser","window","update","version","server",
-   "client","source","build","release","debug","string","class","function",
-   "variable","module","package","linux","hello","world","example","domain",
-   "email","message","keyboard","desktop","folder","system","input","output",
-   "status","control","process","thread","memory","network","socket","editor",
-   // High-frequency English words used by the offline recognizer evaluation.
-   "about","access","account","action","active","address","after","again","agent","alert",
-   "allow","always","answer","anyone","apple","archive","around","arrive","article","aspect",
-   "assign","audio","author","backup","balance","battery","because","before","believe","binary",
-   "button","camera","cancel","change","channel","choice","circle","clean","close","cloud",
-   "command","common","compile","complete","compute","connect","content","context","cookie",
-   "copy","correct","create","current","custom","database","default","delete","design","device",
-   "dialog","direct","display","download","driver","editor","enable","error","event",
-   "export","feature","field","filter","finish","folder","format","forward","frame",
-   "general","global","google","handle","header","helper","history","image","import","include",
-   "index","install","internet","issue","language","layout","learn","library","limit","local",
-   "location","machine","manager","memory","method","minute","model","notice","object","office",
-   "option","output","package","parent","parser","password","pathway","pattern","people","permission",
-   "plugin","pointer","profile","project","prompt","query","reason","record","remove","report",
-   "reset","result","return","review","runner","safe","today","tomorrow","morning","night",
-   "user","text","there","what","where","when","which","could","would","should","without",
-   "another","common","future","general","important","please","thankyou","quickly","application",
-   "repository","testing","compile","feature","versioning","readme","cloud","program","rust","golang",
-   "json","yaml","xml","api","http","secure","service","database","storage","release","snapshot",
-   "main","core","foo","bar","license","cmake","pyproject","toml","cpp","hpp","so","data","state",
-   "current","previous","snapshot","candidates","grid","item","text","offset","match","loop","thread",
-   "value","sum","build","modules","ui","gitlab","codeberg","docs","cdn","mirror",
-   "pypi","crates","npmjs","dev","qt","gtk","wayland","fcitx","kernel","gnu","developer",
-   "wikipedia","openai","chatgpt","news","ycombinator","bugs","mail","login","media","files","go",
-   "src","cache","logs","session","jsonl","com","org","net","io","app","example",
-   "english","libime","libtipe","cplusplus","static","test"
- };
- if(software.contains(text)) return true;
- // Inflected forms and common derivations are frequent in normal English
- // prose. Match them against the bounded root vocabulary while retaining the
- // conservative pinyin behavior for short/unknown spellings.
- if (text.size() >= 5) {
-   for (const auto *suffix : {"ing", "ed", "es", "er", "ly", "s", "ment", "ness", "tion", "al"}) {
-     const std::string_view tail = suffix;
-     if (text.size() <= tail.size()) continue;
-     const auto root = text.substr(0, text.size() - tail.size());
-     if (software.contains(root) && root.size() >= 4) return true;
-   }
- }
- // Let LibIME interpret unknown lowercase text. A run of consonants can
- // represent several abbreviated syllables, including inside a full spelling.
- return false;
+ return knownEnglishWord(text);
 }
-bool Engine::english_like() const { return english_like_text(raw_); }
+bool Engine::english_like() const { return literal_reading_; }
 
 std::optional<Engine::PinyinConversion> Engine::analyzePinyin(std::string_view text) const {
 #ifdef TIPE_HAS_LIBIME
@@ -476,6 +422,7 @@ std::optional<std::string> Engine::convertPinyin(std::string_view text) const {
 
 std::vector<Candidate> Engine::lookup(const std::string& s) const {
   std::vector<Candidate> out;
+  const auto &dict = builtinDictionary();
   for (size_t length = s.size(); length > 0; --length) {
     auto it = dict.find(s.substr(0, length));
     if (it == dict.end()) continue;
@@ -496,7 +443,13 @@ void Engine::update(bool reset_page) {
   // 64 bytes. Selection consumes that prefix and leaves every suffix byte
   // editable. Looking ahead avoids turning a syllable cut at byte 64 into a
   // different, incomplete syllable or manufacturing a false commit boundary.
-  if (mode_ == Mode::English || raw_.empty() || english_like()) return;
+  literal_reading_ = false;
+  if (mode_ == Mode::English || raw_.empty()) return;
+  const bool word = raw_.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") == std::string::npos;
+  if ((literal_token_ || !word || raw_.size() > 64) && english_like_text(raw_)) {
+    literal_reading_ = true;
+    return;
+  }
   const bool windowed = raw_.size() > 64;
   const std::string decoded = raw_.substr(0, 70);
 #ifdef TIPE_HAS_LIBIME
@@ -563,6 +516,17 @@ void Engine::update(bool reset_page) {
 #else
   candidates_ = lookup(raw_.substr(0,64));
 #endif
+  if (word && !windowed) {
+    const std::string_view previous = !sensitive_ && !chunks_.empty() && chunks_.back().text.size() <= 64
+        ? std::string_view(chunks_.back().text) : std::string_view{};
+    literal_reading_ = rankMixedReadings(raw_, candidates_, previous, expanded_,
+#ifdef TIPE_HAS_LIBIME
+                                         libime_ime_.get()
+#else
+                                         nullptr
+#endif
+    );
+  }
   // Optional local-small backend: a bounded, immutable on-disk candidate
   // table is queried only when the user explicitly selects it.  TiP remains
   // the default and its decoder ordering is untouched unless this backend is
@@ -619,7 +583,7 @@ void Engine::update(bool reset_page) {
 #ifdef TIPE_HAS_LIBIME
   const bool literal_only = std::all_of(candidates_.begin(), candidates_.end(),
       [&](const Candidate &c) { return c.text == raw_ && c.pinyin.empty(); });
-  if (libime_ctx_ && literal_only && !sensitive_ && !windowed) {
+  if (libime_ctx_ && !literal_reading_ && literal_only && !sensitive_ && !windowed) {
     const auto corrections = learner_->correction_candidates(raw_, context_);
     std::vector<Candidate> inferred;
     for (const auto &corrected : corrections) {
@@ -649,7 +613,7 @@ void Engine::update(bool reset_page) {
 #endif
   // An exact repair remembers the actual text the user chose. Keep a usable
   // base result first, and avoid decoding the corrected spelling again.
-  if (!sensitive_ && !windowed) {
+  if (!literal_reading_ && !sensitive_ && !windowed) {
     if (const auto repair = learner_->exact_repair(raw_, context_)) {
       auto duplicate = std::find_if(candidates_.begin(), candidates_.end(), [&](const Candidate &candidate) {
         return candidate.text == repair->text && candidate.consumed == raw_.size();
@@ -683,7 +647,7 @@ void Engine::update(bool reset_page) {
   // Optional remote suggestions are an additional, temporary tier. They
   // never displace a local first candidate or mutate LibIME/TiP. A later
   // explicit user choice may become ordinary exact personal evidence.
-  if (!sensitive_ && learner_->models().selected() == ModelBackend::Cloud) {
+  if (!literal_reading_ && !sensitive_ && learner_->models().selected() == ModelBackend::Cloud) {
     for (const auto &remote : learner_->cloud_candidates(raw_, context_)) {
       if (std::any_of(candidates_.begin(), candidates_.end(), [&](const Candidate &candidate) {
             return candidate.text == remote.text && candidate.consumed == raw_.size();
@@ -695,12 +659,13 @@ void Engine::update(bool reset_page) {
   // Learned literal habits prefer the original spelling without hiding the
   // mature Chinese alternatives. A later explicit Chinese selection can
   // revoke the habit instead of permanently trapping an input as English.
-  if (!sensitive_ && learner_->literal_preferred(raw_,context_)) {
+  if (!literal_reading_ && !sensitive_ && learner_->literal_preferred(raw_,context_)) {
     candidates_.erase(std::remove_if(candidates_.begin(),candidates_.end(),
         [&](const Candidate &candidate){return candidate.text==raw_;}),candidates_.end());
     candidates_.insert(candidates_.begin(),{raw_,{},0,raw_.size(),false});
   }
-  addLearnedPrefixCandidates();
+  if (!literal_reading_) addLearnedPrefixCandidates();
+  if (!candidates_.empty()) literal_reading_ = false;
 }
 void Engine::refreshCandidates() {
   std::string selected; size_t selected_consumed = 0;
@@ -1040,7 +1005,9 @@ View Engine::key(const std::string& k,bool release){
    }
    return reset();
  }
- if(k=="Tab"){if(mode_==Mode::English)return suspended_view(); editing_preedit_=false; addPrefixCandidates(); expanded_=!raw_.empty() && !candidates_.empty(); page_=cursor_/candidatePageSize(); Event open{EventType::CandidateOpen,k,raw_,{},context_,now_ms()}; open.session=session_; open.sensitive=sensitive_; learner_->push(std::move(open)); return edit_view();}
+ if(k=="Tab"){if(mode_==Mode::English)return suspended_view();
+   if (literal_reading_ && !raw_.empty()) { expanded_ = true; update(false); }
+   editing_preedit_=false; addPrefixCandidates(); expanded_=!raw_.empty() && !candidates_.empty(); page_=cursor_/candidatePageSize(); Event open{EventType::CandidateOpen,k,raw_,{},context_,now_ms()}; open.session=session_; open.sensitive=sensitive_; learner_->push(std::move(open)); return edit_view();}
  if(k=="ShiftTab"){if(mode_==Mode::English)return suspended_view(); editing_preedit_=false; expanded_=false; page_=cursor_/candidatePageSize(); Event close{EventType::CandidateClose,k,raw_,{},context_,now_ms()}; close.session=session_; close.sensitive=sensitive_; learner_->push(std::move(close)); return edit_view();}
  if((k=="Home" || k=="End") && mode_==Mode::Chinese &&
     (!expanded_ || candidates_.empty())) {

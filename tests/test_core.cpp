@@ -202,7 +202,9 @@ int main(){using namespace tipe; compact_arrow_regression(); retained_result_reg
    // Full pinyin, initials and mixed spellings can resemble English tokens.
    for (const auto &[spelling, expected] : {
        std::pair{"xiaolvgaodian", "效率高点"}, std::pair{"nvtongxue", "女同学"},
-       std::pair{"libai", "李白"}, std::pair{"jintiantq", "今天天气"},
+       std::pair{"okl", "ok了"}, std::pair{"okle", "ok了"}, std::pair{"okm", "ok吗"},
+       std::pair{"githubd", "github的"}, std::pair{"linuxbanben", "linux版本"},
+       std::pair{"gongzuo", "工作"}, std::pair{"libai", "李白"}, std::pair{"jintiantq", "今天天气"},
        std::pair{"sdfasd", "时代发生的"}}) {
      e.reset();
      for (char c : std::string_view(spelling)) v = e.key(std::string(1, c));
