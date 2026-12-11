@@ -148,6 +148,21 @@ int main() {
   }
 
   if (e.decoderBackend() == tipe::DecoderBackend::LibIME) {
+    // A dictionary word can also be a full syllable followed by an initial.
+    // Keep Chinese choices available before the last syllable is finished.
+    for (const auto &[raw, expected] : {
+        std::pair{"shim", "市民"}, std::pair{"ship", "视频"}}) {
+      e.reset();
+      const auto view = type_token(e, raw);
+      assert(view.preedit == raw);
+      const auto option = std::find_if(view.candidates.begin(), view.candidates.end(),
+          [&](const tipe::Candidate &c) { return c.text == expected && c.consumed == view.preedit.size(); });
+      assert(option != view.candidates.end() && option - view.candidates.begin() < 10);
+      assert(e.select(option - view.candidates.begin()).commit == expected);
+      type_token(e, raw);
+      assert(e.key("Enter").commit == raw);
+    }
+
     for (const auto &[raw, expected] : {
         std::pair{"baocunpdf", "保存pdf"}, std::pair{"niyongwifima", "你用wifi吗"},
         std::pair{"xiugaipdfwenjian", "修改pdf文件"}, std::pair{"kaidockerhegithub", "开docker和github"},

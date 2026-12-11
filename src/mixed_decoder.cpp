@@ -410,7 +410,11 @@ bool rankMixedReadings(const std::string &raw, std::vector<Candidate> &native,
     std::stable_sort(mixed.begin(), mixed.end(), [](auto &a, auto &b){return a.penalty < b.penalty;});
     if (literalCost < nativeCost && (mixed.empty() || literalCost < mixed.front().penalty) &&
         (word || capitals || corpusWord)) {
-      if (!expanded) {
+      // A dictionary word can also be a prefix of a ranked pinyin spelling
+      // (shi'm for shi'min). Put the literal first and keep those choices
+      // visible while the user finishes or selects the Chinese reading.
+      const bool ambiguous = phonetic && !word && !capitals;
+      if (!expanded && !ambiguous) {
         native.clear();
         return true;
       }

@@ -137,6 +137,14 @@ int main() {
   raw_key("Shift_L", false, false);
   raw_key("Shift_L", true, false);
   key_accepted("BackSpace", false, false);
+  // A leading dot or slash starts a literal path in the preedit. Forwarding
+  // that press as well would also insert it directly into the application.
+  for (const auto &[symbol, text] : {std::pair{"period", "."}, std::pair{"slash", "/"}}) {
+    key_accepted(symbol, true, false);
+    assert(ic->inputPanel().preedit().toString() == text);
+    frontend->call<ITestFrontend::pushCommitExpectation>(text);
+    key_accepted("space", true, false);
+  }
   key("n");
   if (ic->inputPanel().preedit().cursor() != 1) return 17;
   key("i");

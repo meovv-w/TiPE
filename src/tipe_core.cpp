@@ -1146,9 +1146,12 @@ View Engine::key(const std::string& k,bool release){
  else if(k.size()==1 && std::ispunct(static_cast<unsigned char>(k[0]))) {
    // Once a URL/path/code token has a reliable literal signal, punctuation
    // belongs to that token.  Appending it keeps the whole spelling in one
-   // preedit so Space/Enter emits the exact original text.  A leading '/'
-   // starts the same path mode while the composition is still empty.
-   if ((raw_.empty() && k == "/") || (!raw_.empty() && english_like()) ||
+   // preedit so Space/Enter emits the exact original text.
+   const bool path_separator = k == "." || k == "/";
+   const bool literal_selected = cursor_ == 0 && !candidates_.empty() &&
+       candidates_.front().text == raw_ && candidates_.front().pinyin.empty();
+   if ((path_separator && (raw_.empty() || literal_selected)) ||
+       (!raw_.empty() && english_like()) ||
        (k == "_" && !raw_.empty() &&
         std::all_of(raw_.begin(), raw_.end(), [](unsigned char c) {
           return std::isalpha(c) || std::isdigit(c) || c == '-' || c == '_';
@@ -1179,7 +1182,8 @@ View Engine::key(const std::string& k,bool release){
      insert_text(k);
      literal_token_ = true;
      update();
-     return {raw_, {}, 0, false, mode_, {}, false, preedit_cursor_};
+     // The preedit owns the press even when it is the first key in the path.
+     return {raw_, {}, 0, false, mode_, {}, true, preedit_cursor_};
    }
    std::string committed;
    while(!raw_.empty()) {
