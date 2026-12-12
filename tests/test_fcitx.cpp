@@ -145,6 +145,25 @@ int main() {
     frontend->call<ITestFrontend::pushCommitExpectation>(text);
     key_accepted("space", true, false);
   }
+  // Both the built-in vocabulary and the system dictionary can recognize
+  // a word midway through another one. Never close the panel at that edge.
+  for (const std::string word : {"filter", "wrap", "wrapper"}) {
+    std::string prefix;
+    for (char c : word) {
+      prefix += c;
+      key_accepted(std::string(1, c), true, false);
+      assert(ic->inputPanel().preedit().toString() == prefix);
+      auto list = ic->inputPanel().candidateList();
+      assert(list && list->size() > 0);
+    }
+    auto list = ic->inputPanel().candidateList();
+    assert(list->candidate(0).text().toString() == word);
+    assert(list->layoutHint() == CandidateLayoutHint::NotSet && list->label(0).toString().empty());
+    frontend->call<ITestFrontend::pushCommitExpectation>(word);
+    list->candidate(0).select(ic);
+    assert(ic->inputPanel().preedit().toString().empty());
+    assert(!ic->inputPanel().candidateList());
+  }
   key("n");
   if (ic->inputPanel().preedit().cursor() != 1) return 17;
   key("i");

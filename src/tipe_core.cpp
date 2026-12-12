@@ -334,7 +334,6 @@ static bool english_like_text(std::string_view text){
  if(std::any_of(text.begin(),text.end(),[](unsigned char ch){return std::isupper(ch);})) return true;
  return knownEnglishWord(text);
 }
-bool Engine::english_like() const { return literal_reading_; }
 
 std::optional<Engine::PinyinConversion> Engine::analyzePinyin(std::string_view text) const {
 #ifdef TIPE_HAS_LIBIME
@@ -433,6 +432,10 @@ std::vector<Candidate> Engine::lookup(const std::string& s) const {
   return out;
 }
 void Engine::update(bool reset_page) {
+  // Shift+Tab collapses the grid but keeps its choices in the strip. A
+  // refresh for Right or a digit must still resolve the displayed choices,
+  // even when the cursor is on the original spelling at index zero.
+  const bool show_alternatives = expanded_ || (!reset_page && candidates_.size() > 1);
   candidates_.clear();
   if (raw_.empty()) editing_preedit_ = false;
   preedit_cursor_ = std::min(preedit_cursor_, raw_.size());
@@ -526,7 +529,7 @@ void Engine::update(bool reset_page) {
   if (word && !windowed) {
     const std::string_view previous = !sensitive_ && !chunks_.empty() && chunks_.back().text.size() <= 64
         ? std::string_view(chunks_.back().text) : std::string_view{};
-    literal_reading_ = rankMixedReadings(raw_, candidates_, previous, expanded_,
+    literal_reading_ = rankMixedReadings(raw_, candidates_, previous, show_alternatives,
 #ifdef TIPE_HAS_LIBIME
                                          libime_ime_.get()
 #else
@@ -672,7 +675,14 @@ void Engine::update(bool reset_page) {
     candidates_.insert(candidates_.begin(),{raw_,{},0,raw_.size(),false});
   }
   if (!literal_reading_) addLearnedPrefixCandidates();
-  if (!candidates_.empty()) literal_reading_ = false;
+  if (!candidates_.empty()) {
+    literal_reading_ = false;
+  } else if (literal_reading_) {
+    // A recognized word still owns a selectable strip. Keep literal key
+    // handling for digits and punctuation, and let Tab request alternatives.
+    // Paths and URLs already returned before decoding.
+    candidates_.push_back({raw_, {}, 0, raw_.size()});
+  }
 }
 void Engine::refreshCandidates() {
   std::string selected; size_t selected_consumed = 0;
@@ -727,7 +737,7 @@ void Engine::addPrefixCandidates() {
   // has been cleared; never feed a later literal/English token through the
   // old LibIME cursor state in that case.
   if (!libime_ctx_ || raw_.empty() || mode_ != Mode::Chinese ||
-      literal_token_ || english_like()) return;
+      literal_token_ || literal_reading_) return;
   // Arrow keys refresh personal/cloud ranking, but a stable decoder spelling
   // and identical base list need not enumerate every prefix again. Key both
   // lists by value, not a model version: an asynchronous publication may
@@ -1012,9 +1022,20 @@ View Engine::key(const std::string& k,bool release){
    }
    return reset();
  }
- if(k=="Tab"){if(mode_==Mode::English)return suspended_view();
+ const bool expand_literal = literal_reading_ && !candidates_.empty() &&
+     (k == "Down" || k == "PageDown" || k == "PageUp");
+ if (k == "Tab" || expand_literal) {
+   if (mode_ == Mode::English) return suspended_view();
    if (literal_reading_ && !raw_.empty()) { expanded_ = true; update(false); }
-   editing_preedit_=false; addPrefixCandidates(); expanded_=!raw_.empty() && !candidates_.empty(); page_=cursor_/candidatePageSize(); Event open{EventType::CandidateOpen,k,raw_,{},context_,now_ms()}; open.session=session_; open.sensitive=sensitive_; learner_->push(std::move(open)); return edit_view();}
+   editing_preedit_ = false;
+   addPrefixCandidates();
+   expanded_ = !raw_.empty() && !candidates_.empty();
+   page_ = cursor_ / candidatePageSize();
+   Event open{EventType::CandidateOpen, k, raw_, {}, context_, now_ms()};
+   open.session = session_; open.sensitive = sensitive_;
+   learner_->push(std::move(open));
+   return edit_view();
+ }
  if(k=="ShiftTab"){if(mode_==Mode::English)return suspended_view(); editing_preedit_=false; expanded_=false; page_=cursor_/candidatePageSize(); Event close{EventType::CandidateClose,k,raw_,{},context_,now_ms()}; close.session=session_; close.sensitive=sensitive_; learner_->push(std::move(close)); return edit_view();}
  if((k=="Home" || k=="End") && mode_==Mode::Chinese &&
     (!expanded_ || candidates_.empty())) {
@@ -1038,7 +1059,8 @@ View Engine::key(const std::string& k,bool release){
      move.session=session_; move.sensitive=sensitive_; learner_->push(std::move(move));
      return edit_view();
    }
-   if(mode_ != Mode::Chinese || english_like())return suspended_view();
+   if (mode_ != Mode::Chinese) return suspended_view();
+   if (literal_reading_ && (k == "Up" || candidates_.empty())) return edit_view();
    // In the compact strip, Right at the end of the spelling moves the
    // candidate highlight. Inside the spelling it still edits the preedit. Left
    // returns through highlighted candidates first; only the first item can
@@ -1119,7 +1141,7 @@ View Engine::key(const std::string& k,bool release){
  // Once a literal URL/path token has started, digits are part of the token
  // (ports, query parameters and versioned paths), not candidate-selection
  // keys.  Keep the normal 1..9/0 selection behavior for Chinese pinyin.
- if(k.size()==1 && std::isdigit((unsigned char)k[0]) && !english_like() && !literal_token_ &&
+ if(k.size()==1 && std::isdigit((unsigned char)k[0]) && !literal_reading_ && !literal_token_ &&
     raw_ != "x" && raw_ != "sha" && raw_ != "utf" && raw_ != "gpu" && raw_ != "arm") {
    refreshCandidates(); size_t d=k[0]-'0'; size_t n=(d==0?9:d-1); size_t idx=(cursor_/10)*10+n; if(idx<candidates_.size()) return acceptCandidate(idx,k);
  }
@@ -1129,14 +1151,14 @@ View Engine::key(const std::string& k,bool release){
  // example `:8080` or `?page=2`).  They must bypass numeric candidate
  // selection, which is only meaningful while decoding Chinese pinyin.
  if(k.size()==1 && std::isdigit(static_cast<unsigned char>(k[0])) &&
-    (english_like() || literal_token_ ||
+    (literal_reading_ || literal_token_ ||
      raw_ == "x" || raw_ == "sha" ||
      raw_ == "utf" || raw_ == "gpu" || raw_ == "arm")) {
    insert_text(k); update(); return edit_view();
  }
  const bool alpha_key = k.size() == 1 &&
                         std::isalpha(static_cast<unsigned char>(k[0]));
- const bool pinyin_separator = k == "'" && !raw_.empty() && !english_like();
+ const bool pinyin_separator = k == "'" && !raw_.empty() && !literal_reading_;
  if(k.size()==1 && (literal_token_ || alpha_key || pinyin_separator)) {
    // Preserve capitalization so names such as TypeScript remain intact when
    // typed while TiPE is in Chinese mode. Lowercase pinyin is unchanged and
@@ -1151,7 +1173,7 @@ View Engine::key(const std::string& k,bool release){
    const bool literal_selected = cursor_ == 0 && !candidates_.empty() &&
        candidates_.front().text == raw_ && candidates_.front().pinyin.empty();
    if ((path_separator && (raw_.empty() || literal_selected)) ||
-       (!raw_.empty() && english_like()) ||
+       (!raw_.empty() && literal_reading_) ||
        (k == "_" && !raw_.empty() &&
         std::all_of(raw_.begin(), raw_.end(), [](unsigned char c) {
           return std::isalpha(c) || std::isdigit(c) || c == '-' || c == '_';
@@ -1199,7 +1221,8 @@ View Engine::key(const std::string& k,bool release){
    literal_token_ = false;
    return {raw_,{},0,false,mode_,committed,false,preedit_cursor_};
  }
- return {raw_,english_like()?std::vector<Candidate>{}:candidates_,cursor_,expanded_,mode_,{},false,preedit_cursor_};}
+ return edit_view();
+}
 View Engine::select(size_t index) { return acceptCandidate(index,"candidate"); }
 
 View Engine::acceptCandidate(size_t index,const std::string& trigger) {

@@ -96,6 +96,8 @@ class Engine {
   std::string pendingRetainedText() const;
   void finalizeRetained(bool retained);
   Mode mode() const { return mode_; } const std::string& raw() const { return raw_; }
+  // Even with a clickable spelling, digits still extend a literal word.
+  bool isLiteralReading() const { return literal_reading_; }
   DecoderBackend decoderBackend() const { return decoder_backend_; }
   const std::string& decoderStatus() const { return decoder_status_; }
   // UTF-8 byte offset of the insertion point inside the active preedit.
@@ -138,7 +140,7 @@ class Engine {
   void clearPrefixCache() {
     prefix_cache_input_.clear();prefix_cache_base_.clear();prefix_cache_expanded_.clear();
   }
-  void update(bool reset_page = true); void refreshCandidates(); void addPrefixCandidates(); bool english_like() const; std::vector<Candidate> lookup(const std::string&) const;
+  void update(bool reset_page = true); void refreshCandidates(); void addPrefixCandidates(); std::vector<Candidate> lookup(const std::string&) const;
   bool literal_reading_{};
   void addLearnedPrefixCandidates();
   View acceptCandidate(size_t index, const std::string& trigger);

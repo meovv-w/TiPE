@@ -25,9 +25,18 @@ tipe::painter::Frame adapt(const Update &update, const Options &options) {
                                update.scale_factor > 0.0
                            ? update.scale_factor
                            : 1.0;
-  return tipe::painter::measure(
+  auto frame = tipe::painter::measure(
       update.candidates, update.preedit, expanded, options.width, options.height,
       selected, 0, options.font_pixels, scale);
+  // TiPE sends an unset layout for a standalone, unnumbered spelling.
+  // The grid normally synthesizes digit labels independently of Fcitx.
+  if (update.layout_hint == 0 && !update.has_previous && !update.has_next &&
+      update.candidates.size() == 1 && !frame.layout.cells.empty()) {
+    auto &cell = frame.layout.cells.front();
+    cell.label = '\0';
+    cell.text_rect.x = cell.rect.x + (cell.rect.width - cell.text_rect.width) / 2;
+  }
+  return frame;
 }
 
 }  // namespace tipe::client_side

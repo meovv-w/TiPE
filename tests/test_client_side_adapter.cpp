@@ -76,6 +76,19 @@ int main() {
     assert(tipe::painter::hit_test(panel, selected->rect.x + 1, selected->rect.y + 1) == 39);
     assert(selected->rect.y + selected->rect.height <= panel.height);
   }
+  // A literal word can be clicked, but its digits belong to the spelling.
+  update.candidates = {"filter"};
+  update.layout_hint = 0;
+  update.candidate_cursor = 0;
+  frame = tipe::client_side::adapt(update);
+  assert(frame.layout.cells.size() == 1 && !frame.layout.cells[0].label);
+  assert(!tipe::painter::select_label(frame, '1'));
+  const auto &cell = frame.layout.cells[0];
+  assert(tipe::painter::hit_test(frame, cell.rect.x + 1, cell.rect.y + 1) == 0);
+  update.layout_hint = 2;
+  frame = tipe::client_side::adapt(update);
+  assert(tipe::painter::select_label(frame, '1') == 0);
+
   update.candidates.clear();
   update.candidate_cursor = 0;
   update.layout_hint = 0;

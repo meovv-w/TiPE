@@ -316,25 +316,30 @@ int main(){using namespace tipe; compact_arrow_regression(); retained_result_reg
  e.key("Delete"); assert(!e.restorableCommit());
  e.reset(); for(char c:std::string("nihao")) e.key(std::string(1,c)); v=e.key("Space"); assert(v.commit=="你好"); assert(e.restorableCommit());
  e.key("Left"); assert(!e.restorableCommit());
- e.reset(); for(char c:std::string("github"))v=e.key(std::string(1,c)); assert(v.candidates.empty() && v.preedit=="github"); v=e.key("Space"); assert(v.commit=="github");
+ const auto literal_word = [](const View &view, std::string_view text) {
+   return view.preedit == text && view.candidates.size() == 1 &&
+          view.candidates.front().text == text && view.candidates.front().pinyin.empty();
+ };
+ e.reset(); for(char c:std::string("github"))v=e.key(std::string(1,c)); assert(literal_word(v,"github")); v=e.key("Space"); assert(v.commit=="github");
  // Navigation after a completed token must not leave expanded/prefix state
  // that contaminates the next literal token with stale LibIME candidates.
  e.reset(); for(char c:std::string("nihao")) e.key(std::string(1,c));
  v=e.key("Space"); assert(v.commit=="你好" && v.preedit.empty());
  v=e.key("Left"); assert(v.preedit.empty() && v.candidates.empty() && !v.expanded);
  for(char c:std::string("github")) v=e.key(std::string(1,c));
- assert(v.preedit=="github" && v.candidates.empty());
+ assert(literal_word(v,"github"));
  v=e.key("Space"); assert(v.commit=="github" && v.candidates.empty());
  // Apostrophe is a pinyin separator while a Chinese composition is active;
  // it must not be lost through the literal-token branch.
  e.reset(); for(char c:std::string("ni'hao")) v=e.key(std::string(1,c));
  assert(v.preedit=="ni'hao");
- e.reset(); for(char c:std::string("TypeScript"))v=e.key(std::string(1,c)); assert(v.candidates.empty() && v.preedit=="TypeScript"); v=e.key("Space"); assert(v.commit=="TypeScript");
+ e.reset(); for(char c:std::string("TypeScript"))v=e.key(std::string(1,c)); assert(literal_word(v,"TypeScript")); v=e.key("Space"); assert(v.commit=="TypeScript");
  // Stable English/code/URL/path smoke corpus: these tokens stay verbatim
  // while Chinese mode is active and never leave a blank Chinese candidate list.
  for (const auto *token : {"docker", "start", "foobar", "commit", "pull", "request", "browser", "window", "update", "version", "server", "client", "source", "build", "release", "debug", "string", "class", "function", "variable", "module", "package", "linux", "hello", "world", "example", "domain", "email", "message", "keyboard", "desktop", "folder", "system", "input", "output", "status", "control", "process", "thread", "memory", "network", "socket", "editor", "https://example.com", "https://example.com:8080/a2", "example.com", "www.example.org", "/usr/local/bin/tipe", "usr/local/bin", "makefile"}) {
    e.reset(); for (char c : std::string(token)) v = e.key(std::string(1, c));
-   if (!(v.candidates.empty() && v.preedit == token)) { std::cerr << "token failure: " << token << " preedit=" << v.preedit << " candidates=" << v.candidates.size() << "\n"; return 2; }
+   const bool path = std::string_view(token).find_first_of("./") != std::string_view::npos;
+   if (path ? (!v.candidates.empty() || v.preedit != token) : !literal_word(v,token)) { std::cerr << "token failure: " << token << " preedit=" << v.preedit << " candidates=" << v.candidates.size() << "\n"; return 2; }
    v = e.key("Space"); assert(v.commit == token);
  }
  e.reset(); e.key("Shift"); for(char c:std::string("TypeScript"))v=e.key(std::string(1,c)); assert(v.mode==Mode::English && v.candidates.empty() && v.preedit=="TypeScript"); v=e.key("Space"); assert(v.commit=="TypeScript");

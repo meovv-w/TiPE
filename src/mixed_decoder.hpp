@@ -11,8 +11,8 @@ void prepareMixedDecoder();
 std::vector<Candidate> splitPinyinReadings(std::string_view raw, const std::vector<Candidate> &native,
                                           libime::PinyinIME *ime);
 #endif
-// Rank whole-input readings alongside native candidates. A confident literal
-// is presented as plain preedit and committed by the existing literal path.
+// A true result suppresses speculative readings. The engine can still show
+// the original spelling without switching digits to candidate selection.
 bool rankMixedReadings(const std::string &raw, std::vector<Candidate> &native,
                        std::string_view previous, bool expanded, libime::PinyinIME *ime);
 bool knownEnglishWord(std::string_view word);

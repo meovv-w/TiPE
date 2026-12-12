@@ -529,13 +529,19 @@ class EngineAddon final : public fcitx::InputMethodEngine {
           (force_vertical || (grid_enabled && v.expanded))
               ? fcitx::CandidateLayoutHint::Vertical
               : fcitx::CandidateLayoutHint::Horizontal;
-      list->setLayoutHint(hint);
-      const int page_size = static_cast<int>(engines_.at(ic).engine.candidatePageSize());
+      const auto &engine = engines_.at(ic).engine;
+      // A standalone literal is clickable, but typing 1 must append a digit.
+      // Leave both the layout and labels unset for this unnumbered strip.
+      const bool literal = engine.isLiteralReading();
+      list->setLayoutHint(literal ? fcitx::CandidateLayoutHint::NotSet : hint);
+      const int page_size = static_cast<int>(engine.candidatePageSize());
       list->setPageSize(page_size);
       std::vector<std::string> labels(page_size);
-      const size_t group = (v.cursor % page_size) / 10;
-      for (size_t i = group * 10; i < group * 10 + 10 && i < labels.size(); ++i)
-        labels[i] = kCandidateLabels[i % 10];
+      if (!literal) {
+        const size_t group = (v.cursor % page_size) / 10;
+        for (size_t i = group * 10; i < group * 10 + 10 && i < labels.size(); ++i)
+          labels[i] = kCandidateLabels[i % 10];
+      }
       list->setLabels(labels);
       list->setCursorKeepInSamePage(true);
       list->setCursorPositionAfterPaging(

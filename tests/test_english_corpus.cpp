@@ -20,7 +20,13 @@ View type_token(Engine &e, const std::string &token) {
 void expect_literal(Engine &e, const std::string &token, size_t &errors) {
   e.reset();
   const View v = type_token(e, token);
-  if (v.preedit != token || !v.candidates.empty()) {
+  const bool word = token.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
+                    == std::string::npos;
+  const bool correct_strip = word
+      ? v.candidates.size() == 1 && v.candidates.front().text == token &&
+        v.candidates.front().pinyin.empty() && v.candidates.front().consumed == token.size()
+      : v.candidates.empty();
+  if (v.preedit != token || !correct_strip) {
     ++errors;
     std::cerr << "literal misclassified: " << token << " preedit=" << v.preedit
               << " candidates=" << v.candidates.size() << "\n";
@@ -36,7 +42,8 @@ void expect_literal(Engine &e, const std::string &token, size_t &errors) {
 void expect_pinyin(Engine &e, const std::string &token, size_t &errors) {
   e.reset();
   const View v = type_token(e, token);
-  if (v.preedit != token || v.candidates.empty()) {
+  if (v.preedit != token || v.candidates.empty() ||
+      (v.candidates.size() == 1 && v.candidates.front().text == token)) {
     ++errors;
     std::cerr << "pinyin misclassified: " << token << " preedit=" << v.preedit
               << " candidates=" << v.candidates.size() << "\n";
@@ -148,6 +155,49 @@ int main() {
   }
 
   if (e.decoderBackend() == tipe::DecoderBackend::LibIME) {
+    // Recognition can turn on, off and on again in the same composition.
+    e.reset();
+    auto v = type_token(e, "wrap");
+    assert(v.candidates.size() == 1 && v.candidates.front().text == "wrap");
+    for (char c : std::string("per")) {
+      v = e.key(std::string(1, c));
+      assert(!v.candidates.empty());
+    }
+    assert(v.candidates.front().text == "wrapper");
+    for (int i = 0; i < 3; ++i) {
+      v = e.key("BackSpace");
+      assert(!v.candidates.empty());
+    }
+    assert(v.preedit == "wrap" && v.candidates.front().text == "wrap");
+    assert(e.key("Left").preedit_cursor == 3);
+    assert(e.key("Right").preedit_cursor == 4);
+    assert(e.view().candidates == v.candidates);
+    assert(e.key("Enter").commit == "wrap");
+    for (const auto *token : {"filter1", "wrapper2", "wrap.js", "filter/path"}) {
+      expect_literal(e, token, errors);
+    }
+    e.reset();
+    type_token(e, "filter");
+    v = e.key("Down");
+    assert(v.expanded && v.candidates.size() > 1 && v.candidates.front().text == "filter");
+    assert(e.key("Space").commit == "filter");
+    type_token(e, "filter");
+    e.key("Tab");
+    v = e.key("Right");
+    assert(v.cursor == 1);
+    const auto alternative = v.candidates[v.cursor].text;
+    assert(!e.key("ShiftTab").expanded);
+    assert(e.key("Space").commit == alternative);
+    e.reset();
+    type_token(e, "filter");
+    e.key("Tab");
+    v = e.key("ShiftTab");
+    assert(!v.expanded && v.cursor == 0 && v.candidates.size() > 1);
+    assert(e.key("2").commit == v.candidates[1].text);
+    e.reset();
+    type_token(e, "filterde");
+    assert(e.key("Space").commit == "filter的");
+
     // A dictionary word can also be a full syllable followed by an initial.
     // Keep Chinese choices available before the last syllable is finished.
     for (const auto &[raw, expected] : {
