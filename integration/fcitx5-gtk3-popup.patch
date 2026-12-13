@@ -1,0 +1,172 @@
+diff --git a/gtk3/gtk3inputwindow.cpp b/gtk3/gtk3inputwindow.cpp
+index a6da5e2..1ac911a 100644
+--- a/gtk3/gtk3inputwindow.cpp
++++ b/gtk3/gtk3inputwindow.cpp
+@@ -6,6 +6,7 @@
+  */
+ #include "gtk3inputwindow.h"
+ #include "fcitxtheme.h"
++#include <algorithm>
+ #include <gtk/gtk.h>
+ 
+ namespace fcitx::gtk {
+@@ -18,6 +19,11 @@ Gtk3InputWindow::Gtk3InputWindow(ClassicUIConfig *config, FcitxGClient *client,
+ 
+ Gtk3InputWindow::~Gtk3InputWindow() {
+     if (window_) {
++#ifdef TIPE_CLIENT_SIDE_PAINTER
++        if (auto *surface = gtk_widget_get_window(window_.get())) {
++            g_signal_handlers_disconnect_by_data(surface, this);
++        }
++#endif
+         g_signal_handlers_disconnect_by_data(window_.get(), this);
+         window_.reset();
+     }
+@@ -25,7 +31,37 @@ Gtk3InputWindow::~Gtk3InputWindow() {
+     setParent(nullptr);
+ }
+ 
+-void Gtk3InputWindow::draw(cairo_t *cr) { paint(cr, width_, height_); }
++void Gtk3InputWindow::draw(cairo_t *cr) {
++#ifdef TIPE_CLIENT_SIDE_PAINTER
++    cairo_translate(cr, panel_.x, panel_.y);
++#endif
++    paint(cr, width_, height_);
++}
++
++#ifdef TIPE_CLIENT_SIDE_PAINTER
++void Gtk3InputWindow::updatePanel(bool remapped) {
++    // GTK3 places a Wayland popup at map time. Keep room for every page
++    // and grow the visible panel towards the inside of the output.
++    constexpr tipe::client_side::Options area;
++    const GdkRectangle next{std::clamp(slideX_, 0, area.width - width_),
++                            above_ ? area.height - height_ : 0, width_,
++                            height_};
++    GdkRectangle damage = next;
++    // Each map creates a fresh wl_surface with a full input region.
++    if (remapped || !gdk_rectangle_equal(&panel_, &next)) {
++        if (panel_.width) {
++            gdk_rectangle_union(&panel_, &next, &damage);
++        }
++        panel_ = next;
++        // Transparent space must pass clicks through to the application.
++        auto *region = cairo_region_create_rectangle(&panel_);
++        gtk_widget_input_shape_combine_region(window_.get(), region);
++        cairo_region_destroy(region);
++    }
++    gtk_widget_queue_draw_area(window_.get(), damage.x, damage.y, damage.width,
++                               damage.height);
++}
++#endif
+ 
+ void Gtk3InputWindow::screenChanged() {
+     GdkScreen *screen = gtk_widget_get_screen(window_.get());
+@@ -97,6 +133,25 @@ void Gtk3InputWindow::update() {
+             return;
+         }
+ 
++#ifdef TIPE_CLIENT_SIDE_PAINTER
++        if (isWayland_ && tipeInputMethod_ && supportAlpha) {
++            // setCursorRect handles actual caret moves. A highlight change,
++            // page turn or expansion must never unmap the popup.
++            if (!panel_.width || !gtk_widget_get_mapped(window_.get())) {
++                constexpr tipe::client_side::Options area;
++                gtk_window_resize(GTK_WINDOW(window_.get()), area.width,
++                                  area.height);
++                reposition(true);
++            }
++            updatePanel();
++            return;
++        }
++        if (panel_.width) {
++            gtk_widget_hide(window_.get());
++            gtk_widget_input_shape_combine_region(window_.get(), nullptr);
++            panel_ = {};
++        }
++#endif
+         if (auto gdkWindow = gtk_widget_get_window(window_.get())) {
+             gdk_window_set_shadow_width(
+                 gdkWindow, config_->theme_.shadowMargin.marginLeft,
+@@ -176,12 +231,26 @@ void Gtk3InputWindow::init() {
+     gtk_widget_realize(window_.get());
+     if (auto gdkWindow = gtk_widget_get_window(window_.get())) {
+         gdk_window_set_transient_for(gdkWindow, parent_);
++#ifdef TIPE_CLIENT_SIDE_PAINTER
++        auto moved = [](GdkWindow *, const GdkRectangle *ideal,
++                        const GdkRectangle *actual, gboolean, gboolean flipY,
++                        gpointer data) {
++            auto *self = static_cast<Gtk3InputWindow *>(data);
++            if (self->isWayland_ && self->tipeInputMethod_ && self->supportAlpha) {
++                // Use the compositor's slide and flip, in logical pixels.
++                self->slideX_ = ideal && actual ? ideal->x - actual->x : 0;
++                self->above_ = flipY;
++                self->updatePanel(true);
++            }
++        };
++        g_signal_connect(gdkWindow, "moved-to-rect", G_CALLBACK(+moved), this);
++#endif
+     }
+ 
+     screenChanged();
+ }
+ 
+-void Gtk3InputWindow::reposition() {
++void Gtk3InputWindow::reposition(bool force) {
+     if (!parent_ || !visible()) {
+         return;
+     }
+@@ -216,7 +285,7 @@ void Gtk3InputWindow::reposition() {
+         gdk_window_get_geometry(window, &x, &y, &w, &h);
+         posY += rect_.height;
+ 
+-        if (posX + width_ > x + w || posY + height_ > y + h ||
++        if (force || posX + width_ > x + w || posY + height_ > y + h ||
+             lastRect_.height != rect_.height ||
+             lastRect_.width != rect_.width || lastRect_.x != rect_.x ||
+             lastRect_.y != rect_.y) {
+@@ -245,6 +314,10 @@ void Gtk3InputWindow::release(GdkEvent *event) {
+     if (button == 1) {
+         double x = 0, y = 0;
+         gdk_event_get_coords(event, &x, &y);
++#ifdef TIPE_CLIENT_SIDE_PAINTER
++        x -= panel_.x;
++        y -= panel_.y;
++#endif
+         click(x, y);
+     }
+ }
+@@ -276,6 +349,10 @@ void Gtk3InputWindow::scroll(GdkEvent *event) {
+ void Gtk3InputWindow::motion(GdkEvent *event) {
+     double x = 0, y = 0;
+     gdk_event_get_coords(event, &x, &y);
++#ifdef TIPE_CLIENT_SIDE_PAINTER
++    x -= panel_.x;
++    y -= panel_.y;
++#endif
+     if (hover(x, y)) {
+         gtk_widget_queue_draw(window_.get());
+     }
+diff --git a/gtk3/gtk3inputwindow.h b/gtk3/gtk3inputwindow.h
+index 902e3c2..d6b0d0c 100644
+--- a/gtk3/gtk3inputwindow.h
++++ b/gtk3/gtk3inputwindow.h
+@@ -27,12 +27,18 @@ private:
+     void init();
+     void draw(cairo_t *cr);
+     void screenChanged();
+-    void reposition();
++    void reposition(bool force = false);
+     void scroll(GdkEvent *event);
+     void motion(GdkEvent *event);
+     void release(GdkEvent *event);
+     void leave();
+ 
++#ifdef TIPE_CLIENT_SIDE_PAINTER
++    void updatePanel(bool remapped = false);
++    GdkRectangle panel_ = {};
++    int slideX_ = 0;
++    bool above_ = false;
++#endif
+     bool supportAlpha = false;
+     UniqueCPtr<GtkWidget, gtk_widget_destroy> window_;
+     GdkWindow *parent_ = nullptr;

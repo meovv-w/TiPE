@@ -45,6 +45,40 @@ def prepare_keyboard():
     return binary
 
 
+def check_zen_popup(log, scale, keys, shot):
+    """Catch transient unmaps that settled screenshots alone cannot detect."""
+    from arrow_cases import SHIFT_TAB
+    # Reopening an identical panel still needs an input mask on the new surface.
+    keys('s', '-k', 'Escape')
+    start = len(log.read_text())
+    keys('s')
+    compact = shot(f'zen-{scale}-first', scale)
+    initial = log.read_text()[start:]
+    surface, popup = re.findall(r'(xdg_surface#\d+)\.get_popup\(new id (xdg_popup#\d+)', initial)[-1]
+    buffer_surface = re.findall(r'get_xdg_surface\(new id ' + surface + r', (wl_surface#\d+)\)', initial)[-1]
+    steps = ['Right', 'Left', 'Down', 'Right', 'Down', 'Page_Down', 'Page_Down',
+             'Page_Up', 'Home', 'ShiftTab', 'Right']
+    frames = []
+    for index, key in enumerate(steps):
+        keys(*(SHIFT_TAB if key == 'ShiftTab' else ('-k', key)))
+        frames.append(shot(f'zen-{scale}-{index:02}-{key}', scale))
+    trace = log.read_text()[start + len(initial):]
+    assert popup + '.destroy()' not in trace, 'Candidate popup recreated during navigation'
+    assert buffer_surface + '.attach(nil' not in trace, 'Candidate popup lost its buffer'
+    assert buffer_surface + '.set_input_region(wl_region#' in initial, 'Missing input mask on reopen'
+    assert frames[0]['selection'][0] > compact['selection'][0]
+    assert frames[1]['selection'] == compact['selection']
+    assert frames[2]['height'] > compact['height'] == frames[-1]['height']
+    assert frames[3]['selection'][0] > frames[2]['selection'][0]
+    assert frames[4]['selection'][1] > frames[3]['selection'][1]
+    assert frames[-1]['selection'] == frames[0]['selection']
+    # At the bottom edge, expansion must grow up without covering the caret.
+    assert all(abs(frame['bounds'][3] / scale - frame['caret'][1]) <= 3
+               for frame in [compact, *frames]), 'Incorrect bottom-edge placement'
+    return dict(frontend='zen', scale=scale, steps=steps, frames=frames, popup=popup,
+                first=compact['selection'])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--frontends', nargs='+', choices=['gtk', 'qt', 'foot', 'browser', 'zen'],
@@ -52,12 +86,14 @@ def main():
     parser.add_argument('--zen-binary', default=shutil.which('zen'), help='Zen executable (private profile only)')
     parser.add_argument('--gtk3-cache', help='Override GTK3 registry for a staged or baseline test')
     parser.add_argument('--scales', nargs='+', type=float, default=[1, 2, 1.25, 1.5])
-    parser.add_argument('--matrix', choices=['candidates', 'arrows'], default='candidates')
+    parser.add_argument('--matrix', choices=['candidates', 'arrows', 'popup'], default='candidates')
     parser.add_argument('--probe-discord', action='store_true',
                         help='Observe the unmodified Discord UI with an empty profile; do not type')
     parser.add_argument('--discord-probe-samples', type=int, default=18,
                         help='Number of five-second Discord UI observations (1 to 36)')
     args = parser.parse_args()
+    if args.matrix == 'popup' and args.frontends != ['zen']:
+        parser.error('--matrix popup requires --frontends zen')
     if 'zen' in args.frontends and not args.zen_binary:
         parser.error('--frontends zen requires --zen-binary or zen on PATH')
     if not 1 <= args.discord_probe_samples <= 36:
@@ -85,6 +121,7 @@ def main():
     pointer = prepare_pointer()
     keyboard_binary = prepare_keyboard()
     out = ROOT/('build/discord-native-probe' if args.probe_discord else
+                'build/niri-isolated-popup' if args.matrix == 'popup' else
                 'build/niri-isolated-arrows' if args.matrix == 'arrows' else 'build/niri-isolated-regression')
     out.mkdir(parents=True, exist_ok=True)
     results, processes, files = [], [], []
@@ -197,7 +234,7 @@ def main():
                        GTK_PATH=str(real_home/'.local/share/tipe/gtk/lib/gtk-4.0'),
                        QT_PLUGIN_PATH=str(real_home/'.local/share/tipe/qt/lib/qt6/plugins'),
                        GDK_BACKEND='wayland', QT_QPA_PLATFORM='wayland', TIPE_HARNESS_TIMEOUT_MS='600000')
-            if args.matrix == 'arrows':
+            if args.matrix in ['arrows', 'popup']:
                 # These assertions use the base dictionary order. Repeated
                 # selections must not train the private fixture mid-matrix.
                 env['TIPE_LEARNER_READ_ONLY'] = '1'
@@ -251,7 +288,7 @@ def main():
                                       str(out/'foot-text.json'), server], frontend+'.log', client_env)
                 elif frontend == 'zen':
                     from browser_input_fixture import BrowserInputFixture
-                    browser_page = BrowserInputFixture()
+                    browser_page = BrowserInputFixture(bottom_right=args.matrix == 'popup')
                     profile = private/'zen-profile'
                     profile.mkdir()
                     prefs = {'browser.shell.checkDefaultBrowser': False,
@@ -283,7 +320,9 @@ def main():
                                       '--app='+page.as_uri()], frontend+'.log', client_env)
 
                 try:
-                    window = wait_for(lambda: [w for w in inner_ipc('windows') if w.get('pid') == fixture.pid],
+                    # Zen can open a startup window before the owned input page.
+                    window = wait_for(lambda: [w for w in inner_ipc('windows') if w.get('pid') == fixture.pid
+                                      and (frontend != 'zen' or 'TiPE owned Zen input' in (w.get('title') or ''))],
                                       fixture, frontend+' window')[0]
                     wid = window['id']
                     action('focus-window', '--id', str(wid))
@@ -397,6 +436,31 @@ def main():
                         assert min(abs(pane[1]-caret[3]), abs(pane[3]-caret[1])) <= 40, ('vertical anchor', pane, caret)
                         return dict(bounds=bounds, selection=selection, protocol_rectangle=rectangle, caret=caret,
                                     width=(bounds[2]-bounds[0])/scale, height=(bounds[3]-bounds[1])/scale)
+
+                    if args.matrix == 'popup':
+                        for scale in args.scales:
+                            clear()
+                            subprocess.run(['niri', 'msg', 'output', 'winit', 'scale', str(scale)],
+                                           env=env, check=True, stdout=subprocess.DEVNULL)
+                            time.sleep(.5)
+                            output = inner_ipc('outputs')['winit']['logical']
+                            assert abs(output['scale'] - scale) < .01, output
+                            action('move-floating-window', '--id', str(wid),
+                                   '-x', str(output['width'] - 660), '-y', str(output['height'] - 510))
+                            time.sleep(.3)
+                            result = check_zen_popup(out/'zen.log', scale, keys, shot)
+                            # Click the first word while the second is highlighted.
+                            guard()
+                            x, y = result['first']
+                            subprocess.run([str(pointer), str(int(x/scale)), str(int(y/scale)),
+                                            str(output['width']), str(output['height']), 'click'],
+                                           env=env, check=True, timeout=5)
+                            time.sleep(.3)
+                            assert value() == '是', value()
+                            results.append(dict(result, passed=True))
+                            (out/'results.json').write_text(json.dumps(results, indent=2)+'\n')
+                            print('PASS Zen popup stability and click', scale, flush=True)
+                        continue
 
                     if args.matrix == 'arrows':
                         from arrow_cases import CASES

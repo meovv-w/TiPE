@@ -6,8 +6,10 @@ import threading
 
 
 class BrowserInputFixture:
-    def __init__(self):
+    def __init__(self, *, bottom_right=False):
         self.state = None
+        position = ('position:fixed;right:32px;bottom:16px;width:100px' if bottom_right
+                    else 'width:90%;margin-top:24px')
         token = '/' + secrets.token_hex(24)
         owner = self
 
@@ -21,7 +23,7 @@ class BrowserInputFixture:
                     return
                 page = '''<!doctype html><meta charset="utf-8"><title>TiPE owned Zen input</title>
 <style>html,body{background:white;color:black}body{margin:24px}
-input{font:24px sans-serif;width:90%;margin-top:24px}</style>
+input{font:24px sans-serif;''' + position + '''}</style>
 <input autofocus aria-label="TiPE test"><script>
 const e=document.querySelector('input'); const events=[];
 function report(){fetch(location.pathname,{method:'POST',body:JSON.stringify({
@@ -30,7 +32,8 @@ for(const t of ['input','compositionstart','compositionupdate','compositionend']
  e.addEventListener(t,x=>{events.push({type:t,data:x.data,value:e.value});report();});
 e.addEventListener('focus',report); e.addEventListener('blur',report);
 window.addEventListener('load',()=>{e.focus();report();});
-</script>'''.encode()
+</script>'''
+                page = page.encode()
                 self.send_response(200)
                 self.send_header('Content-Type', 'text/html; charset=utf-8')
                 self.send_header('Content-Length', str(len(page)))

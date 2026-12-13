@@ -47,15 +47,28 @@ GTK3 使用 `immodules.cache` 中的绝对路径，单独设置 `GTK_PATH` 不�
 生成保留其他输入模块的缓存，并在 `tipe-run` 和用户环境配置中设置
 `GTK_IM_MODULE_FILE`。Zen / Firefox 使用此 GTK3 路径，需完全退出后重新启动。
 
+## GTK3 Wayland 候选窗
+
+`fcitx5-gtk3-popup.patch` 让 TiPE 在同一插入点选词、展开和翻页时复用弹窗。
+GTK3 在首次显示时确定弹窗位置。为避免靠近屏幕底部展开时遮挡输入框，弹窗按
+共享绘制器的最大尺寸预留透明空间，根据 GTK 回报的水平平移量和上下翻转方向
+放置候选。鼠标命中区域只覆盖实际可见的面板，收起后透明区域的点击交给原应用。
+插入点改变时仍由 GTK 重新定位。其他输入法和 X11 沿用原有流程。
+
 Zen 的隔离桌面回归入口：
 
 ```sh
+python3 scripts/check-niri-isolated.py --frontends zen --matrix popup --scales 1 2
 python3 scripts/check-niri-isolated.py --frontends zen --zen-binary /实际路径/zen --matrix arrows --scales 1
 python3 scripts/check-niri-isolated.py --frontends zen --zen-binary /实际路径/zen --scales 1 2
 ```
 
 使用临时浏览器 profile 和独立 niri 会话；通过本地夹具页面记录输入事件、通过
 实际模块映射确认 GTK3 加载路径，再截图检查候选窗。不会操作已打开的浏览器。
+`--matrix popup` 在屏幕右下角输入 `s`，逐步检查高亮、展开方向、翻页、收起和
+鼠标选词。测试也检查 Wayland 日志，避免漏掉两张截图之间短暂的弹窗销毁或空帧。
+
+## GTK4 候选窗
 
 构建脚本同时应用独立的 `fcitx5-gtk4-popup.patch`。GTK4 的 `GtkText` 默认
 把整个控件高度作为输入法光标矩形；当单行输入框被拉伸到接近屏幕高度时，

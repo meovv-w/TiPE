@@ -48,6 +48,7 @@ if [[ "$(git -C "$src_dir" rev-parse HEAD)" != "$commit" ]]; then
 fi
 for patch in \
     "$root_dir/integration/fcitx5-gtk-tipe.patch" \
+    "$root_dir/integration/fcitx5-gtk3-popup.patch" \
     "$root_dir/integration/fcitx5-gtk4-popup.patch"; do
     if git -C "$src_dir" apply --reverse --check "$patch" 2>/dev/null; then
         : # Already applied; rebuilding does not reset or overwrite local work.

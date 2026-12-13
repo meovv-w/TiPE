@@ -46,10 +46,12 @@ def popup(path, capture=None):
         body = np.all(pixels == background, axis=2)
         selection = np.all(pixels == selected, axis=2)
         rows = np.where(selection.sum(axis=1) >= 12)[0]
-        for band in np.split(rows, np.where(np.diff(rows) > 8)[0] + 1):
+        # A dense 16px glyph can obscure most of the fill on a 1x keycap.
+        # Use the two edges for its center so the glyph cannot shift it.
+        for band in np.split(rows, np.where(np.diff(rows) > 16)[0] + 1):
             if len(band) < 10:
                 continue
-            y = int(band[len(band) // 2])
+            y = (int(band[0]) + int(band[-1]) + 1) // 2
             # Measure the fill near its top edge, above the text and keycap.
             xs = np.where(selection[band[2]])[0]
             run = max(np.split(xs, np.where(np.diff(xs) > 1)[0] + 1), key=len)
