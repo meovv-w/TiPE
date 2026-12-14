@@ -102,18 +102,53 @@ int main() {
   auto reflowed = strip_layout(expanded_words, true, 320, 320, 0, 12);
   assert(reflowed.bounds.width == strip_layout(expanded_words, false, 320).bounds.width);
   for (const auto &cell : reflowed.cells) assert(!cell.elide);
-  assert(select_label(reflowed, '3') == 12);
+  assert(select_label(reflowed, '1') == 12);
 
   expanded_words[12].text_width = 600;
   const auto wider = strip_layout(expanded_words, true, 768, 320, 0, 12);
   assert(wider.bounds.width > strip.bounds.width && wider.bounds.width <= 768);
   for (const auto &cell : wider.cells) assert(!cell.elide);
-  assert(select_label(wider, '3') == 12);
+  assert(select_label(wider, '1') == 12);
   const auto screen_limited = strip_layout(expanded_words, true, 320, 320, 0, 12);
   assert(screen_limited.bounds.width == 320);
-  assert(select_label(screen_limited, '3') == 12);
+  assert(select_label(screen_limited, '1') == 12);
   for (const auto &cell : screen_limited.cells)
     assert(cell.elide == (cell.candidate_index == 12));
+
+  // baoliheyu: five rows of eight. Row 5 starts at index 32, not 30.
+  // Check every cursor, including transitions, scrolling and the next page.
+  std::vector<Candidate> phrases(77, {"暴力和与", 64});
+  for (int cursor = 0; cursor < 77; ++cursor) {
+    const size_t first = cursor / 8 * 8;
+    const auto grid = strip_layout(phrases, true, 768, 100, cursor / 40 * 40, cursor);
+    assert(select_label(grid, '1') == first);
+    assert(!select_label(grid, '9') && !select_label(grid, '0'));
+    for (const auto &cell : grid.cells) {
+      if (cell.candidate_index / 8 == first / 8) {
+        assert(cell.label == '1' + cell.column);
+        assert(select_label(grid, cell.label) == cell.candidate_index);
+      } else {
+        assert(!cell.label);
+      }
+    }
+  }
+
+  const auto tiny = strip_layout(phrases, true, 768, 20, 0, 34);
+  assert(tiny.rows == 1 && select_label(tiny, '1') == 32);
+  for (const auto &cell : tiny.cells)
+    assert(cell.rect.y + cell.rect.height <= tiny.bounds.height);
+
+  // Reflow after one very wide phrase can fit more than ten short words.
+  // Every visible candidate on the active row must have a unique shortcut.
+  expanded_words.assign(40, {"有", 16});
+  expanded_words[12] = {"长词", 560};
+  const auto mixed = strip_layout(expanded_words, true, 768, 320, 0, 19);
+  assert(!mixed.aligned_columns);
+  for (const auto &cell : mixed.cells) {
+    assert(cell.column < 10);
+    if (cell.row == mixed.cells[19].row)
+      assert(select_label(mixed, cell.label) == cell.candidate_index);
+  }
 
   // Area/label/hit invariants across tiny screens, tall screens and huge
   // requested text metrics. Empty or negative areas produce no cells.

@@ -29,13 +29,6 @@
 #endif
 
 namespace {
-// Keep this in sync with the core's numeric selection convention: 1..9 are
-// the first nine candidates on a page and 0 selects the tenth one.  Fcitx's
-// CommonCandidateList uses the labels as the *page-local* display labels, so
-// setting them explicitly also avoids a locale/theme changing the numbering.
-const std::vector<std::string> kCandidateLabels = {
-    "1", "2", "3", "4", "5", "6", "7", "8", "9", "0"};
-
 class Candidate final : public fcitx::CandidateWord {
  public:
   Candidate(std::string text, size_t index, class EngineAddon* owner) : fcitx::CandidateWord(fcitx::Text(text)), index_(index), owner_(owner) {}
@@ -536,13 +529,7 @@ class EngineAddon final : public fcitx::InputMethodEngine {
       list->setLayoutHint(literal ? fcitx::CandidateLayoutHint::NotSet : hint);
       const int page_size = static_cast<int>(engine.candidatePageSize());
       list->setPageSize(page_size);
-      std::vector<std::string> labels(page_size);
-      if (!literal) {
-        const size_t group = (v.cursor % page_size) / 10;
-        for (size_t i = group * 10; i < group * 10 + 10 && i < labels.size(); ++i)
-          labels[i] = kCandidateLabels[i % 10];
-      }
-      list->setLabels(labels);
+      list->setLabels(engine.candidateLabels());
       list->setCursorKeepInSamePage(true);
       list->setCursorPositionAfterPaging(
           fcitx::CursorPositionAfterPaging::ResetToFirst);

@@ -72,7 +72,11 @@ int main() {
     panel = tipe::client_side::adapt(update);
     const auto selected = std::find_if(panel.layout.cells.begin(), panel.layout.cells.end(), [](const auto &c) { return c.candidate_index == 39; });
     assert(selected != panel.layout.cells.end());
-    assert(tipe::painter::select_label(panel, '0') == 39);
+    const auto columns = compact.layout.cells.size();
+    const auto first = 39 - 39 % columns;
+    assert(tipe::painter::select_label(panel, '1') == first);
+    assert(tipe::painter::select_label(panel, "1234567890"[39 - first]) == 39);
+    if (first > 30) assert(!tipe::painter::select_label(panel, '0'));
     assert(tipe::painter::hit_test(panel, selected->rect.x + 1, selected->rect.y + 1) == 39);
     assert(selected->rect.y + selected->rect.height <= panel.height);
   }

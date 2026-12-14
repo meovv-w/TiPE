@@ -11,6 +11,7 @@ namespace libime { class PinyinIME; class PinyinContext; }
 #endif
 
 namespace tipe {
+namespace grid { struct Layout; }
 enum class Mode { Chinese, English };
 // The system LibIME decoder is preferred when its runtime data is available.
 // A small immutable table remains available when a package is absent or
@@ -100,9 +101,11 @@ class Engine {
   bool isLiteralReading() const { return literal_reading_; }
   DecoderBackend decoderBackend() const { return decoder_backend_; }
   const std::string& decoderStatus() const { return decoder_status_; }
+  size_t candidatePageSize() const;
+  // Page-local key labels. Empty entries have no numeric shortcut.
+  std::vector<std::string> candidateLabels() const;
   // UTF-8 byte offset of the insertion point inside the active preedit.
   // This is separate from View::cursor, which denotes a candidate index.
-  size_t candidatePageSize() const;
   size_t preeditCursor() const { return preedit_cursor_; }
   void setSensitive(bool sensitive) {
     if (sensitive != sensitive_) {
@@ -137,6 +140,7 @@ class Engine {
   }
   Learner& learner() { return *learner_; }
  private:
+  grid::Layout navigationLayout() const;
   void clearPrefixCache() {
     prefix_cache_input_.clear();prefix_cache_base_.clear();prefix_cache_expanded_.clear();
   }

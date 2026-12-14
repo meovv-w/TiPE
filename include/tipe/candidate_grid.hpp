@@ -51,7 +51,7 @@ struct Cell {
   size_t row{}, column{};
   Rect rect;
   Rect text_rect;
-  // 1..9, then 0. A scrolling strip keeps the numbered page's original
+  // 1..9, then 0 on the active row. A compact strip keeps the page's original
   // labels even when only part of that page fits on screen.
   char label{'1'};
   bool elide{};

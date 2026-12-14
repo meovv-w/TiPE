@@ -5,6 +5,11 @@
 #include <limits>
 
 namespace tipe::grid {
+static char column_label(size_t column) {
+  if (column >= 10) return '\0';
+  return column == 9 ? '0' : static_cast<char>('1' + column);
+}
+
 bool Rect::contains(int px, int py) const {
   return px >= x && py >= y && static_cast<int64_t>(px) < static_cast<int64_t>(x) + width &&
          static_cast<int64_t>(py) < static_cast<int64_t>(y) + height;
@@ -88,7 +93,9 @@ Layout layout(std::span<const Candidate> candidates, const Options& o, size_t be
   for (size_t i = out.begin; i < candidates.size() && out.cells.size() < o.maximum_candidates; ++i) {
     const int cw = columns ? column_widths[(i - out.begin) % columns]
                            : desired_width(candidates[i]);
-    if (x > p && ((columns && column >= columns) || static_cast<int64_t>(x) + cw > right)) {
+    // Even a free-flow row of short words must fit the ten digit keys.
+    if (x > p && (column >= (columns ? columns : 10) ||
+                  static_cast<int64_t>(x) + cw > right)) {
       if (!o.expanded || static_cast<int64_t>(y) + 2LL * rh + rg > bottom) break;
       x = p;
       // `rh + rg` can overflow a 32-bit int when toolkit metrics are
@@ -107,7 +114,7 @@ Layout layout(std::span<const Candidate> candidates, const Options& o, size_t be
     const int prefix = std::min(cw, cp + lw);
     const int right_pad = std::min(cp, cw - prefix);
     cell.text_rect = {x + prefix, y, cw - prefix - right_pad, rh};
-    cell.label = out.cells.size() >= 10 ? '\0' : (out.cells.size() == 9 ? '0' : static_cast<char>('1' + out.cells.size()));
+    cell.label = column_label(out.cells.size());
     cell.elide = candidates[i].text_width > cell.text_rect.width;
     out.cells.push_back(cell);
     out.end = i + 1;
@@ -162,15 +169,18 @@ Layout strip_layout(std::span<const Candidate> candidates, bool expanded,
       visible_begin = compact.end;
     } while (visible_begin < group_end);
     for (auto &cell : compact.cells) {
-      const auto index = cell.candidate_index % 10;
-      cell.label = index == 9 ? '0' : static_cast<char>('1' + index);
+      cell.label = column_label(cell.candidate_index % 10);
     }
   }
-  if (!expanded || compact.cells.empty() || height < row_height + 12) {
+  if (!expanded || compact.cells.empty()) {
     compact.expanded = expanded;
     compact.bounds.width = std::min(width, compact.bounds.width + control);
     return compact;
   }
+  // Use the compact row's clamped height even when only one row fits.
+  // We still need the complete page to scroll to the highlighted row.
+  row_height = o.row_height = compact.cells.front().rect.height;
+  o.padding = compact.cells.front().rect.y;
   o.expanded = true;
   o.columns = compact.cells.size();
   o.maximum_candidates = 40;
@@ -202,20 +212,22 @@ Layout strip_layout(std::span<const Candidate> candidates, bool expanded,
   auto panel = layout(candidates, o, begin);
   const size_t visible_rows = std::max(1, (height - 2 * o.padding + o.row_gap) /
                                           (row_height + o.row_gap));
-  size_t first_row = 0;
-  for (const auto &cell : panel.cells)
-    if (static_cast<int>(cell.candidate_index) == selected && cell.row >= visible_rows)
-      first_row = cell.row - visible_rows + 1;
-  const size_t group = selected >= 0 ? (static_cast<size_t>(selected) - std::min(begin, static_cast<size_t>(selected))) / 10 : 0;
+  size_t active_row = 0;
+  for (const auto &cell : panel.cells) {
+    if (static_cast<int>(cell.candidate_index) == selected) {
+      active_row = cell.row;
+      break;
+    }
+  }
+  const size_t first_row = active_row >= visible_rows ? active_row - visible_rows + 1 : 0;
   std::erase_if(panel.cells, [&](const Cell &c) {
     return c.row < first_row || c.row >= first_row + visible_rows;
   });
   for (auto &cell : panel.cells) {
+    cell.label = cell.row == active_row ? column_label(cell.column) : '\0';
     cell.row -= first_row;
     cell.rect.y -= first_row * (row_height + o.row_gap);
     cell.text_rect.y -= first_row * (row_height + o.row_gap);
-    const size_t local = cell.candidate_index - begin;
-    cell.label = local / 10 == group ? (local % 10 == 9 ? '0' : static_cast<char>('1' + local % 10)) : '\0';
   }
   if (!panel.cells.empty()) {
     panel.begin = panel.cells.front().candidate_index;

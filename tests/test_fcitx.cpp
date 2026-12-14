@@ -380,19 +380,48 @@ int main() {
     key("Escape");
   }
 
-  // Numeric labels follow the highlighted ten-item group after moving
-  // into the next visual row; hidden/repeated labels must not select row 1.
+  // Numeric labels follow the highlighted row, including ten-column rows.
   for (char c : std::string("nihao")) key(std::string(1, c));
   key("Down");
   list = ic->inputPanel().candidateList();
   common = list ? dynamic_cast<CommonCandidateList *>(list.get()) : nullptr;
-  assert(common && common->globalCursorIndex() >= 10);
-  const int numbered_begin = (common->globalCursorIndex() / 10) * 10;
+  assert(common && common->globalCursorIndex() == columns);
+  const int numbered_begin = columns;
   assert(common->label(0).toString().empty());
   assert(common->label(numbered_begin).toString() == "1");
   frontend->call<ITestFrontend::pushCommitExpectation>(common->candidateFromAll(numbered_begin).text().toString());
   key("1");
   key("Escape");
+
+#ifdef TIPE_TEST_PAINTER
+  // Compare actual Fcitx labels and commits with a four-character grid.
+  // A digit missing from this row must not commit a word from another row.
+  for (char c : std::string("baoliheyu")) key(std::string(1, c));
+  key("Tab");
+  for (int i = 0; i < 4; ++i) key("Down");
+  key("Right");
+  key("Right");
+  list = ic->inputPanel().candidateList();
+  common = list ? dynamic_cast<CommonCandidateList *>(list.get()) : nullptr;
+  assert(common && common->size() == 40);
+  std::vector<std::string> words;
+  for (int i = 0; i < common->size(); ++i)
+    words.push_back(common->candidate(i).text().toString());
+  const int current = common->cursorIndex();
+  const auto frame = tipe::painter::measure(words, "baoliheyu", true, 768, 320, current);
+  const auto first = tipe::painter::select_label(frame, '1');
+  assert(first && *first > 0 && *first % 10 != 0);
+  for (const auto &cell : frame.layout.cells) {
+    const auto expected = cell.label ? std::string(1, cell.label) : std::string();
+    assert(common->label(cell.candidate_index).toString() == expected);
+  }
+  assert(!tipe::painter::select_label(frame, '0'));
+  key("0");
+  assert(ic->inputPanel().candidateList()->cursorIndex() == current);
+  frontend->call<ITestFrontend::pushCommitExpectation>(words[*first]);
+  key("1");
+  key("Escape");
+#endif
 
   frontend->call<ITestFrontend::pushCommitExpectation>("你好");
   for (char c : std::string("nihao")) key(std::string(1, c));

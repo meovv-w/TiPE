@@ -78,6 +78,38 @@ static int navigation_text_width(std::string_view text, int font_pixels = 16) {
   return std::max(1, width);
 #endif
 }
+grid::Layout Engine::navigationLayout() const {
+  const auto page_size = candidatePageSize();
+  const auto begin = cursor_ / page_size * page_size;
+  // Keep global indices for cross-page navigation, measuring only this page.
+  std::vector<grid::Candidate> cells(candidates_.size());
+  for (size_t i = begin; i < candidates_.size() && i < begin + page_size; ++i)
+    cells[i].text_width = navigation_text_width(candidates_[i].text);
+  if (grid_enabled())
+    return grid::strip_layout(cells, true, 768, 16384, begin, static_cast<int>(cursor_));
+
+  grid::Options options;
+  options.expanded = true;
+  const char *layout = std::getenv("TIPE_CLASSIC_LAYOUT");
+  options.available_width = layout && (std::string_view(layout) == "vertical" ||
+                                      std::string_view(layout) == "column") ? 1 : 640;
+  return grid::layout(cells, options, begin);
+}
+
+std::vector<std::string> Engine::candidateLabels() const {
+  const auto page_size = candidatePageSize();
+  std::vector<std::string> labels(page_size);
+  if (literal_reading_ || candidates_.empty()) return labels;
+  if (expanded_ && grid_enabled()) {
+    const auto page = navigationLayout();
+    for (const auto &cell : page.cells)
+      if (cell.label) labels[cell.candidate_index - page.begin] = cell.label;
+  } else {
+    for (size_t i = 0; i < page_size; ++i) labels[i] = "1234567890"[i];
+  }
+  return labels;
+}
+
 // Committed text is owned by the client; this is only a bounded suffix used
 // to prove and reconstruct the most recent TiPE commit after surrounding-text
 // Backspace.  Keep both chunk count and payload bounded so a long-lived input
@@ -1100,23 +1132,7 @@ View Engine::key(const std::string& k,bool release){
      else if(k=="End") cursor_=std::min(candidates_.size()-1, page_*candidatePageSize()+candidatePageSize()-1);
     else {
        const size_t begin = page_ * candidatePageSize();
-       std::vector<grid::Candidate> cells;
-       cells.reserve(candidates_.size());
-       for (size_t i = 0; i < candidates_.size(); ++i) {
-         const bool visible = i >= begin && i < begin + candidatePageSize();
-         cells.push_back({candidates_[i].text, visible ? navigation_text_width(candidates_[i].text) : 0});
-       }
-       grid::Layout grid_layout;
-       if (grid_enabled()) {
-         grid_layout = grid::strip_layout(cells, true, 768, 16384, begin,
-                                         static_cast<int>(cursor_));
-       } else {
-         grid::Options options;
-         options.expanded = true;
-         const char *layout = std::getenv("TIPE_CLASSIC_LAYOUT");
-         options.available_width = layout && (std::string_view(layout) == "vertical" || std::string_view(layout) == "column") ? 1 : 640;
-         grid_layout = grid::layout(cells, options, begin);
-       }
+       const auto grid_layout = navigationLayout();
        const auto direction = k=="Up" ? grid::Direction::Up :
                               k=="Down" ? grid::Direction::Down :
                               k=="Left" ? grid::Direction::Left : grid::Direction::Right;
@@ -1143,7 +1159,16 @@ View Engine::key(const std::string& k,bool release){
  // keys.  Keep the normal 1..9/0 selection behavior for Chinese pinyin.
  if(k.size()==1 && std::isdigit((unsigned char)k[0]) && !literal_reading_ && !literal_token_ &&
     raw_ != "x" && raw_ != "sha" && raw_ != "utf" && raw_ != "gpu" && raw_ != "arm") {
-   refreshCandidates(); size_t d=k[0]-'0'; size_t n=(d==0?9:d-1); size_t idx=(cursor_/10)*10+n; if(idx<candidates_.size()) return acceptCandidate(idx,k);
+   // Use the displayed grid as-is. Refreshing can reorder prefixes between
+   // drawing the row and accepting its digit.
+   if (!expanded_ || !grid_enabled()) refreshCandidates();
+   const auto labels = candidateLabels();
+   const auto label = std::find(labels.begin(), labels.end(), k);
+   if (label != labels.end()) {
+     const size_t begin = cursor_ / labels.size() * labels.size();
+     const size_t index = begin + (label - labels.begin());
+     if (index < candidates_.size()) return acceptCandidate(index, k);
+   }
  }
  if(mode_==Mode::English){std::string flushed; if(!suspended_.empty()){flushed=suspended_;suspended_.clear(); /* The adapter commits this flushed text immediately. Keep
     an internal chunk so subsequent Backspace can remove it in order. */ recordCommitChunk(flushed, ""); } insert_text(k);english_touched_=true;update();if(!flushed.empty()){Event ce;ce.type=EventType::Commit;ce.key="mode-flush";ce.committed=flushed;ce.before=flushed;ce.context=context_;ce.ts_ms=now_ms();ce.sensitive=sensitive_;learner_->push(ce);}return {raw_,{},0,false,mode_,flushed,false,preedit_cursor_};}
