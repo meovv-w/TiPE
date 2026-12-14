@@ -19,21 +19,32 @@ View type_token(Engine &e, const std::string &token) {
 
 void expect_literal(Engine &e, const std::string &token, size_t &errors) {
   e.reset();
-  const View v = type_token(e, token);
+  std::string suffix = token;
+  if (token.starts_with('/')) {
+    const auto slash = e.key("/");
+    assert(!slash.handled && slash.preedit.empty() && slash.candidates.empty());
+    assert(slash.commit.empty() && !e.hasComposition());
+    suffix.erase(0, 1);
+    if (suffix.empty()) {
+      assert(e.key("Space").commit.empty());
+      return;
+    }
+  }
+  const View v = type_token(e, suffix);
   const bool word = token.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
                     == std::string::npos;
   const bool correct_strip = word
       ? v.candidates.size() == 1 && v.candidates.front().text == token &&
         v.candidates.front().pinyin.empty() && v.candidates.front().consumed == token.size()
       : v.candidates.empty();
-  if (v.preedit != token || !correct_strip) {
+  if (v.preedit != suffix || !correct_strip) {
     ++errors;
     std::cerr << "literal misclassified: " << token << " preedit=" << v.preedit
               << " candidates=" << v.candidates.size() << "\n";
     return;
   }
   const View committed = e.key("Space");
-  if (committed.commit != token) {
+  if (committed.commit != suffix) {
     ++errors;
     std::cerr << "literal commit mismatch: " << token << " got=" << committed.commit << "\n";
   }

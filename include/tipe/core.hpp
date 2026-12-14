@@ -160,6 +160,8 @@ class Engine {
   std::vector<Event> pending_retained_;
   void learnCommit(Event event);
   struct CommitChunk { std::string text; std::string pinyin; };
+  // The client already inserted the first slash of an absolute path.
+  bool client_slash_{};
   std::string raw_, suspended_, committed_, context_, correction_origin_; std::vector<CommitChunk> chunks_; bool english_touched_{}; bool literal_token_{}; bool sensitive_{}; Mode mode_{Mode::Chinese}; bool expanded_{}; size_t cursor_{}; size_t page_{}; size_t preedit_cursor_{}; size_t suspended_cursor_{}; uint64_t session_{1}; uint64_t last_event_ms_{}; uint64_t last_delete_ms_{}; std::vector<Candidate> candidates_; std::shared_ptr<Learner> learner_;
   DecoderBackend decoder_backend_{DecoderBackend::BuiltinFallback};
   std::string decoder_status_{"builtin fallback"};

@@ -137,14 +137,41 @@ int main() {
   raw_key("Shift_L", false, false);
   raw_key("Shift_L", true, false);
   key_accepted("BackSpace", false, false);
-  // A leading dot or slash starts a literal path in the preedit. Forwarding
-  // that press as well would also insert it directly into the application.
-  for (const auto &[symbol, text] : {std::pair{"period", "."}, std::pair{"slash", "/"}}) {
+  // A bare slash belongs to the client, including repeated presses.
+  // A preedit alone can open a popup even without a candidate list.
+  const auto bare_slash = [&] {
+    key_accepted("slash", false, false);
+    assert(ic->inputPanel().preedit().toString().empty());
+    assert(ic->inputPanel().clientPreedit().toString().empty());
+    assert(!ic->inputPanel().candidateList());
+  };
+  bare_slash();
+  bare_slash();
+  key_accepted("BackSpace", false, false);
+  key_accepted("space", false, false);
+  for (const auto &[symbol, suffix] : {std::pair{"1", "1"}, std::pair{"period", "."},
+                                       std::pair{"t", "t"}}) {
+    bare_slash();
     key_accepted(symbol, true, false);
-    assert(ic->inputPanel().preedit().toString() == text);
-    frontend->call<ITestFrontend::pushCommitExpectation>(text);
+    assert(ic->inputPanel().preedit().toString() == suffix);
+    assert(!ic->inputPanel().candidateList());
+    frontend->call<ITestFrontend::pushCommitExpectation>(suffix);
     key_accepted("space", true, false);
   }
+  // A dot still starts a relative path. Its slash must not be forwarded.
+  key_accepted("period", true, false);
+  assert(ic->inputPanel().preedit().toString() == ".");
+  key_accepted("slash", true, false);
+  assert(ic->inputPanel().preedit().toString() == "./");
+  frontend->call<ITestFrontend::pushCommitExpectation>("./");
+  key_accepted("space", true, false);
+  bare_slash();
+  key_accepted("BackSpace", false, false);
+  key_accepted("n", true, false);
+  assert(ic->inputPanel().candidateList());
+  key_accepted("Escape", true, false);
+  bare_slash();
+  key_accepted("space", false, false);
   // Both the built-in vocabulary and the system dictionary can recognize
   // a word midway through another one. Never close the panel at that edge.
   for (const std::string word : {"filter", "wrap", "wrapper"}) {

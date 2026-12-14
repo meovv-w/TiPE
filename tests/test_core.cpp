@@ -334,9 +334,25 @@ int main(){using namespace tipe; compact_arrow_regression(); retained_result_reg
  e.reset(); for(char c:std::string("ni'hao")) v=e.key(std::string(1,c));
  assert(v.preedit=="ni'hao");
  e.reset(); for(char c:std::string("TypeScript"))v=e.key(std::string(1,c)); assert(literal_word(v,"TypeScript")); v=e.key("Space"); assert(v.commit=="TypeScript");
+ // The application receives the leading slash immediately and exactly once.
+ e.reset();
+ v = e.key("/");
+ assert(!v.handled && v.commit.empty() && !e.hasComposition() && v.candidates.empty());
+ e.key("/", true);
+ for (char c : std::string("usr/local/bin/tipe")) v = e.key(std::string(1, c));
+ assert(v.preedit == "usr/local/bin/tipe" && v.candidates.empty());
+ assert(e.key("Space").commit == "usr/local/bin/tipe");
+ for (const auto *boundary : {"Space", "BackSpace", "Esc", "Enter", "Left"}) {
+   e.reset();
+   e.key("/");
+   v = e.key(boundary);
+   assert(v.commit.empty() && !e.hasComposition());
+   for (char c : std::string("nihao")) v = e.key(std::string(1, c));
+   assert(e.key("/").commit == "你好/");
+ }
  // Stable English/code/URL/path smoke corpus: these tokens stay verbatim
  // while Chinese mode is active and never leave a blank Chinese candidate list.
- for (const auto *token : {"docker", "start", "foobar", "commit", "pull", "request", "browser", "window", "update", "version", "server", "client", "source", "build", "release", "debug", "string", "class", "function", "variable", "module", "package", "linux", "hello", "world", "example", "domain", "email", "message", "keyboard", "desktop", "folder", "system", "input", "output", "status", "control", "process", "thread", "memory", "network", "socket", "editor", "https://example.com", "https://example.com:8080/a2", "example.com", "www.example.org", "/usr/local/bin/tipe", "usr/local/bin", "makefile"}) {
+ for (const auto *token : {"docker", "start", "foobar", "commit", "pull", "request", "browser", "window", "update", "version", "server", "client", "source", "build", "release", "debug", "string", "class", "function", "variable", "module", "package", "linux", "hello", "world", "example", "domain", "email", "message", "keyboard", "desktop", "folder", "system", "input", "output", "status", "control", "process", "thread", "memory", "network", "socket", "editor", "https://example.com", "https://example.com:8080/a2", "example.com", "www.example.org", "usr/local/bin", "makefile"}) {
    e.reset(); for (char c : std::string(token)) v = e.key(std::string(1, c));
    const bool path = std::string_view(token).find_first_of("./") != std::string_view::npos;
    if (path ? (!v.candidates.empty() || v.preedit != token) : !literal_word(v,token)) { std::cerr << "token failure: " << token << " preedit=" << v.preedit << " candidates=" << v.candidates.size() << "\n"; return 2; }

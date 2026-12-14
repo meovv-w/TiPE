@@ -352,8 +352,7 @@ static bool english_like_text(std::string_view text){
  // Keep URL/path tokens literal from the first reliable prefix.  In
  // particular, `http`/`https` must be recognized before the following `:`
  // arrives; otherwise the punctuation path below would ask the pinyin
- // decoder to commit the protocol as Chinese text.  A leading slash is the
- // corresponding unambiguous signal for absolute filesystem paths.
+ // decoder to commit the protocol as Chinese text.
  std::string lower(text);
  std::transform(lower.begin(), lower.end(), lower.begin(),
                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -469,7 +468,10 @@ void Engine::update(bool reset_page) {
   // even when the cursor is on the original spelling at index zero.
   const bool show_alternatives = expanded_ || (!reset_page && candidates_.size() > 1);
   candidates_.clear();
-  if (raw_.empty()) editing_preedit_ = false;
+  if (raw_.empty()) {
+    editing_preedit_ = false;
+    client_slash_ = false;
+  }
   preedit_cursor_ = std::min(preedit_cursor_, raw_.size());
   if (reset_page) cursor_ = 0;
   if (reset_page) page_ = 0;
@@ -482,7 +484,7 @@ void Engine::update(bool reset_page) {
   literal_reading_ = false;
   if (mode_ == Mode::English || raw_.empty()) return;
   const bool word = raw_.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") == std::string::npos;
-  if ((literal_token_ || !word || raw_.size() > 64) && english_like_text(raw_)) {
+  if (client_slash_ || ((literal_token_ || !word || raw_.size() > 64) && english_like_text(raw_))) {
     literal_reading_ = true;
     return;
   }
@@ -810,6 +812,7 @@ void Engine::addPrefixCandidates() {
 #endif
 }
 void Engine::observe(const std::string& k, bool release) {
+  if (!release && !hasComposition()) client_slash_ = false;
   const auto event_time = now_ms();
   Event ev;
   ev.type = release ? EventType::KeyUp : EventType::KeyDown;
@@ -982,6 +985,23 @@ View Engine::key(const std::string& k,bool release){
     raw_.insert(preedit_cursor_, text);
     preedit_cursor_ += text.size();
   };
+ // A bare slash may be an application shortcut. The client owns it, so
+ // only a directly following path suffix can become part of the preedit.
+ if (!hasComposition() && mode_ == Mode::Chinese) {
+   if (k == "/") {
+     invalidateCommitHistory();
+     client_slash_ = true;
+     return view();
+   }
+   if (client_slash_) {
+     if (k.size() == 1 && std::isgraph(static_cast<unsigned char>(k[0]))) {
+       insert_text(k);
+       update();
+       return {raw_, {}, 0, false, mode_, {}, true, preedit_cursor_};
+     }
+     client_slash_ = false;
+   }
+ }
  if(k=="Shift") return modeSwitch();
  // Space chooses the highlighted Chinese candidate. Enter is the explicit
  // way to keep the original spelling, even after candidate navigation or a
@@ -1197,7 +1217,7 @@ View Engine::key(const std::string& k,bool release){
    const bool path_separator = k == "." || k == "/";
    const bool literal_selected = cursor_ == 0 && !candidates_.empty() &&
        candidates_.front().text == raw_ && candidates_.front().pinyin.empty();
-   if ((path_separator && (raw_.empty() || literal_selected)) ||
+   if ((k == "." && raw_.empty()) || (path_separator && literal_selected) ||
        (!raw_.empty() && literal_reading_) ||
        (k == "_" && !raw_.empty() &&
         std::all_of(raw_.begin(), raw_.end(), [](unsigned char c) {
@@ -1354,7 +1374,7 @@ View Engine::restoreCommit(const std::string& expected_text) {
   update(); expanded_ = false; cursor_ = 0; page_ = 0; editing_preedit_ = true;
   return {raw_, candidates_, cursor_, expanded_, mode_, {}, true, preedit_cursor_};
 }
-void Engine::invalidateCommitHistory() { chunks_.clear(); committed_.clear(); correction_origin_.clear(); continuing_segment_=false; }
+void Engine::invalidateCommitHistory() { client_slash_=false; chunks_.clear(); committed_.clear(); correction_origin_.clear(); continuing_segment_=false; }
 void Engine::setRetainedVerification(bool enabled) {
   if (verify_retained_ != enabled) pending_retained_.clear();
   verify_retained_=enabled;
