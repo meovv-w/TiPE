@@ -470,7 +470,7 @@ void Engine::update(bool reset_page) {
   candidates_.clear();
   if (raw_.empty()) {
     editing_preedit_ = false;
-    client_slash_ = false;
+    client_path_prefix_ = false;
   }
   preedit_cursor_ = std::min(preedit_cursor_, raw_.size());
   if (reset_page) cursor_ = 0;
@@ -484,7 +484,7 @@ void Engine::update(bool reset_page) {
   literal_reading_ = false;
   if (mode_ == Mode::English || raw_.empty()) return;
   const bool word = raw_.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") == std::string::npos;
-  if (client_slash_ || ((literal_token_ || !word || raw_.size() > 64) && english_like_text(raw_))) {
+  if (client_path_prefix_ || ((literal_token_ || !word || raw_.size() > 64) && english_like_text(raw_))) {
     literal_reading_ = true;
     return;
   }
@@ -812,7 +812,7 @@ void Engine::addPrefixCandidates() {
 #endif
 }
 void Engine::observe(const std::string& k, bool release) {
-  if (!release && !hasComposition()) client_slash_ = false;
+  if (!release && !hasComposition()) client_path_prefix_ = false;
   const auto event_time = now_ms();
   Event ev;
   ev.type = release ? EventType::KeyUp : EventType::KeyDown;
@@ -985,22 +985,20 @@ View Engine::key(const std::string& k,bool release){
     raw_.insert(preedit_cursor_, text);
     preedit_cursor_ += text.size();
   };
- // A bare slash may be an application shortcut. The client owns it, so
- // only a directly following path suffix can become part of the preedit.
- if (!hasComposition() && mode_ == Mode::Chinese) {
-   if (k == "/") {
+ // Only letters start a spelling. Leave punctuation and digits to the
+ // client, even in sequences such as "../" or "/1". A path prefix is a
+ // hint for a subsequent spelling, never text for TiPE to send again.
+ const bool alpha_key = k.size() == 1 &&
+                        std::isalpha(static_cast<unsigned char>(k[0]));
+ if (mode_ == Mode::Chinese && !hasComposition() && !alpha_key) {
+   if (k.size() == 1 && std::isgraph(static_cast<unsigned char>(k[0]))) {
+     const bool path = k == "." || k == "/" ||
+         (client_path_prefix_ && std::isdigit(static_cast<unsigned char>(k[0])));
      invalidateCommitHistory();
-     client_slash_ = true;
+     client_path_prefix_ = path;
      return view();
    }
-   if (client_slash_) {
-     if (k.size() == 1 && std::isgraph(static_cast<unsigned char>(k[0]))) {
-       insert_text(k);
-       update();
-       return {raw_, {}, 0, false, mode_, {}, true, preedit_cursor_};
-     }
-     client_slash_ = false;
-   }
+   client_path_prefix_ = false;
  }
  if(k=="Shift") return modeSwitch();
  // Space chooses the highlighted Chinese candidate. Enter is the explicit
@@ -1201,8 +1199,6 @@ View Engine::key(const std::string& k,bool release){
      raw_ == "utf" || raw_ == "gpu" || raw_ == "arm")) {
    insert_text(k); update(); return edit_view();
  }
- const bool alpha_key = k.size() == 1 &&
-                        std::isalpha(static_cast<unsigned char>(k[0]));
  const bool pinyin_separator = k == "'" && !raw_.empty() && !literal_reading_;
  if(k.size()==1 && (literal_token_ || alpha_key || pinyin_separator)) {
    // Preserve capitalization so names such as TypeScript remain intact when
@@ -1210,37 +1206,30 @@ View Engine::key(const std::string& k,bool release){
    // continues through the LibIME decoder.
    insert_text(k); update();
  }
- else if(k.size()==1 && std::ispunct(static_cast<unsigned char>(k[0]))) {
+ else if(!raw_.empty() && k.size()==1 && std::ispunct(static_cast<unsigned char>(k[0]))) {
    // Once a URL/path/code token has a reliable literal signal, punctuation
    // belongs to that token.  Appending it keeps the whole spelling in one
    // preedit so Space/Enter emits the exact original text.
    const bool path_separator = k == "." || k == "/";
    const bool literal_selected = cursor_ == 0 && !candidates_.empty() &&
        candidates_.front().text == raw_ && candidates_.front().pinyin.empty();
-   if ((k == "." && raw_.empty()) || (path_separator && literal_selected) ||
-       (!raw_.empty() && literal_reading_) ||
-       (k == "_" && !raw_.empty() &&
+   if ((path_separator && literal_selected) || literal_reading_ ||
+       (k == "_" &&
         std::all_of(raw_.begin(), raw_.end(), [](unsigned char c) {
           return std::isalpha(c) || std::isdigit(c) || c == '-' || c == '_';
         })) ||
-       (k == "-" && !raw_.empty() && raw_.size() >= 3 &&
+       (k == "-" && raw_.size() >= 3 &&
         std::all_of(raw_.begin(), raw_.end(), [](unsigned char c) {
           return std::isalpha(c) || std::isdigit(c) || c == '_' || c == '-';
         })) ||
-       (k == "." && !raw_.empty() &&
+       (k == "." &&
         std::any_of(raw_.begin(), raw_.end(), [](unsigned char c) { return std::isdigit(c); })) ||
-       (k == "/" && !raw_.empty() &&
-        std::none_of(candidates_.begin(), candidates_.end(),
-          [&](const Candidate &c) { return c.consumed == raw_.size() && !c.pinyin.empty(); }) &&
-        std::all_of(raw_.begin(), raw_.end(), [](unsigned char c) {
-          return std::isalpha(c) || std::isdigit(c) || c == '-' || c == '_';
-        })) ||
        // A period following an undecodable ASCII token is the first reliable
        // domain/filename signal (for example `example.`).  Keep that token
        // intact instead of committing a low-confidence decoder result before
        // the suffix arrives.
        (k == "." && raw_ == "www") ||
-       (k == "." &&
+       (path_separator &&
         std::none_of(candidates_.begin(), candidates_.end(),
           [&](const Candidate &c) { return c.consumed == raw_.size() && !c.pinyin.empty(); }) &&
         std::all_of(raw_.begin(), raw_.end(), [](unsigned char c) {
@@ -1249,7 +1238,7 @@ View Engine::key(const std::string& k,bool release){
      insert_text(k);
      literal_token_ = true;
      update();
-     // The preedit owns the press even when it is the first key in the path.
+     // The preedit now owns the separator, so the client must not insert it.
      return {raw_, {}, 0, false, mode_, {}, true, preedit_cursor_};
    }
    std::string committed;
@@ -1374,7 +1363,7 @@ View Engine::restoreCommit(const std::string& expected_text) {
   update(); expanded_ = false; cursor_ = 0; page_ = 0; editing_preedit_ = true;
   return {raw_, candidates_, cursor_, expanded_, mode_, {}, true, preedit_cursor_};
 }
-void Engine::invalidateCommitHistory() { client_slash_=false; chunks_.clear(); committed_.clear(); correction_origin_.clear(); continuing_segment_=false; }
+void Engine::invalidateCommitHistory() { client_path_prefix_=false; chunks_.clear(); committed_.clear(); correction_origin_.clear(); continuing_segment_=false; }
 void Engine::setRetainedVerification(bool enabled) {
   if (verify_retained_ != enabled) pending_retained_.clear();
   verify_retained_=enabled;

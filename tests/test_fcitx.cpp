@@ -137,41 +137,31 @@ int main() {
   raw_key("Shift_L", false, false);
   raw_key("Shift_L", true, false);
   key_accepted("BackSpace", false, false);
-  // A bare slash belongs to the client, including repeated presses.
-  // A preedit alone can open a popup even without a candidate list.
-  const auto bare_slash = [&] {
-    key_accepted("slash", false, false);
+  // Punctuation alone must not open either client-side or classic UI.
+  const auto idle_key = [&](const std::string &symbol) {
+    key_accepted(symbol, false, false);
     assert(ic->inputPanel().preedit().toString().empty());
     assert(ic->inputPanel().clientPreedit().toString().empty());
     assert(!ic->inputPanel().candidateList());
   };
-  bare_slash();
-  bare_slash();
-  key_accepted("BackSpace", false, false);
-  key_accepted("space", false, false);
-  for (const auto &[symbol, suffix] : {std::pair{"1", "1"}, std::pair{"period", "."},
-                                       std::pair{"t", "t"}}) {
-    bare_slash();
-    key_accepted(symbol, true, false);
-    assert(ic->inputPanel().preedit().toString() == suffix);
-    assert(!ic->inputPanel().candidateList());
-    frontend->call<ITestFrontend::pushCommitExpectation>(suffix);
-    key_accepted("space", true, false);
-  }
-  // A dot still starts a relative path. Its slash must not be forwarded.
-  key_accepted("period", true, false);
-  assert(ic->inputPanel().preedit().toString() == ".");
-  key_accepted("slash", true, false);
-  assert(ic->inputPanel().preedit().toString() == "./");
-  frontend->call<ITestFrontend::pushCommitExpectation>("./");
+  for (const auto *symbol : {"period", "period", "slash", "period", "slash",
+                             "1", "comma", "semicolon", "apostrophe", "minus",
+                             "equal", "bracketleft", "bracketright", "backslash",
+                             "grave", "KP_Decimal", "KP_Divide", "space"})
+    idle_key(symbol);
+  for (const auto *symbol : {"period", "period", "slash"}) idle_key(symbol);
+  for (const auto *symbol : {"s", "r", "c"}) key_accepted(symbol, true, false);
+  assert(ic->inputPanel().preedit().toString() == "src");
+  assert(!ic->inputPanel().candidateList());
+  frontend->call<ITestFrontend::pushCommitExpectation>("src");
   key_accepted("space", true, false);
-  bare_slash();
-  key_accepted("BackSpace", false, false);
+  idle_key("period");
+  idle_key("BackSpace");
   key_accepted("n", true, false);
   assert(ic->inputPanel().candidateList());
   key_accepted("Escape", true, false);
-  bare_slash();
-  key_accepted("space", false, false);
+  idle_key("slash");
+  idle_key("space");
   // Both the built-in vocabulary and the system dictionary can recognize
   // a word midway through another one. Never close the panel at that edge.
   for (const std::string word : {"filter", "wrap", "wrapper"}) {

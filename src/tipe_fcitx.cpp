@@ -340,7 +340,11 @@ class EngineAddon final : public fcitx::InputMethodEngine {
     // mistake the old chunk for its own still-present commit and issue a
     // second deleteSurroundingText transaction.
     if (!had_composition && k == "Delete") e.invalidateCommitHistory();
-    auto v=e.key(k); update(ic,v);
+    auto v = e.key(k);
+    // Client-owned keys with an idle engine need no preedit or panel event.
+    if (!had_composition && !v.handled && v.commit.empty() &&
+        v.preedit.empty() && v.candidates.empty()) return;
+    update(ic, v);
     bool handled = v.handled || had_composition;
     const bool alpha = k.size() == 1 && std::isalpha(static_cast<unsigned char>(k[0]));
     const bool digit_or_punct = k.size() == 1 &&

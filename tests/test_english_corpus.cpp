@@ -20,15 +20,15 @@ View type_token(Engine &e, const std::string &token) {
 void expect_literal(Engine &e, const std::string &token, size_t &errors) {
   e.reset();
   std::string suffix = token;
-  if (token.starts_with('/')) {
-    const auto slash = e.key("/");
-    assert(!slash.handled && slash.preedit.empty() && slash.candidates.empty());
-    assert(slash.commit.empty() && !e.hasComposition());
+  while (suffix.starts_with('/') || suffix.starts_with('.')) {
+    const auto separator = e.key(suffix.substr(0, 1));
+    assert(!separator.handled && separator.preedit.empty() && separator.candidates.empty());
+    assert(separator.commit.empty() && !e.hasComposition());
     suffix.erase(0, 1);
-    if (suffix.empty()) {
-      assert(e.key("Space").commit.empty());
-      return;
-    }
+  }
+  if (suffix.empty()) {
+    assert(e.key("Space").commit.empty());
+    return;
   }
   const View v = type_token(e, suffix);
   const bool word = token.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")

@@ -1,6 +1,7 @@
 #include "tipe/core.hpp"
 #include <algorithm>
 #include <cassert>
+#include <cctype>
 #include <iostream>
 #include <thread>
 #include <chrono>
@@ -334,6 +335,20 @@ int main(){using namespace tipe; compact_arrow_regression(); retained_result_reg
  e.reset(); for(char c:std::string("ni'hao")) v=e.key(std::string(1,c));
  assert(v.preedit=="ni'hao");
  e.reset(); for(char c:std::string("TypeScript"))v=e.key(std::string(1,c)); assert(literal_word(v,"TypeScript")); v=e.key("Space"); assert(v.commit=="TypeScript");
+ // No printable ASCII punctuation or digit may start a composition,
+ // including after a path separator and on either edge of the key.
+ for (int ch = '!'; ch <= '~'; ++ch) {
+   if (std::isalpha(ch)) continue;
+   for (const auto *prefix : {"", ".", "/", "../"}) {
+     e.reset();
+     for (char c : std::string(prefix)) e.key(std::string(1, c));
+     for (bool release : {false, true}) {
+       v = e.key(std::string(1, static_cast<char>(ch)), release);
+       assert(!v.handled && !v.expanded && v.commit.empty());
+       assert(v.preedit.empty() && v.candidates.empty() && !e.hasComposition());
+     }
+   }
+ }
  // The application receives the leading slash immediately and exactly once.
  e.reset();
  v = e.key("/");
@@ -342,13 +357,14 @@ int main(){using namespace tipe; compact_arrow_regression(); retained_result_reg
  for (char c : std::string("usr/local/bin/tipe")) v = e.key(std::string(1, c));
  assert(v.preedit == "usr/local/bin/tipe" && v.candidates.empty());
  assert(e.key("Space").commit == "usr/local/bin/tipe");
+ for (const auto *separator : {".", "/"})
  for (const auto *boundary : {"Space", "BackSpace", "Esc", "Enter", "Left"}) {
    e.reset();
-   e.key("/");
+   e.key(separator);
    v = e.key(boundary);
    assert(v.commit.empty() && !e.hasComposition());
    for (char c : std::string("nihao")) v = e.key(std::string(1, c));
-   assert(e.key("/").commit == "你好/");
+   assert(e.key(separator).commit == std::string("你好") + separator);
  }
  // Stable English/code/URL/path smoke corpus: these tokens stay verbatim
  // while Chinese mode is active and never leave a blank Chinese candidate list.
